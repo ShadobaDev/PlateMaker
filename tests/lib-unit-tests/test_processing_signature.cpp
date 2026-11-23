@@ -103,7 +103,7 @@ TEST(ProcessingSignatureTest, OverlayContentPositionAndEnabledMatter)
     EXPECT_TRUE(processingConfigSignature(none, { overlay("o1", "sha-A", 10, 20, false) }).empty());
 }
 
-TEST(ProcessingSignatureTest, OverlayBlendModeMatters)
+TEST(ProcessingSignatureTest, OverlayBlendModeAndRoleMatter)
 {
     ColourCorrection none;
     StripOverlay over = overlay("o1", "sha-A", 0, 0);
@@ -111,6 +111,12 @@ TEST(ProcessingSignatureTest, OverlayBlendModeMatters)
     over.blend = BlendMode::Over;
     mult.blend = BlendMode::Multiply;
     EXPECT_NE(processingConfigSignature(none, {over}), processingConfigSignature(none, {mult}));
+
+    StripOverlay mask = over;
+    mask.role = OverlayRole::Mask;
+    EXPECT_NE(processingConfigSignature(none, {over}), processingConfigSignature(none, {mask}));
+    // Only a mask says so: every signature stored before masks existed stays what it was.
+    EXPECT_EQ(processingConfigSignature(none, {over}).find("mask"), std::string::npos);
 }
 
 TEST(ProcessingSignatureTest, OverlayOrderIsSignificant)

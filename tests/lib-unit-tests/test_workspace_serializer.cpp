@@ -273,6 +273,7 @@ Models::Workspace everyEnumWorkspace()
         ov.uid       = "ovl-" + std::to_string(i);
         ov.assetPath = "/assets/b" + std::to_string(i) + ".svg";
         ov.blend     = blends[i];
+        ov.role      = i == 5 ? Models::OverlayRole::Mask : Models::OverlayRole::Overlay;
         p.getStripOverlays().push_back(ov);
     }
     return ws;
@@ -306,8 +307,16 @@ TEST(WorkspaceSerializerTest, EveryEnumerationValueRoundTripsByName)
     for (std::size_t i = 0; i < before.getInputImages().size(); ++i)
         EXPECT_EQ(after.getInputImages()[i].status, before.getInputImages()[i].status) << "input " << i;
     ASSERT_EQ(after.getStripOverlays().size(), before.getStripOverlays().size());
-    for (std::size_t i = 0; i < before.getStripOverlays().size(); ++i)
+    for (std::size_t i = 0; i < before.getStripOverlays().size(); ++i) {
         EXPECT_EQ(after.getStripOverlays()[i].blend, before.getStripOverlays()[i].blend) << "overlay " << i;
+        EXPECT_EQ(after.getStripOverlays()[i].role, before.getStripOverlays()[i].role) << "overlay " << i;
+    }
+
+    // Only a mask writes its role: a workspace with none is written as it was before roles existed.
+    const nlohmann::json j = nlohmann::json::parse(ser.serialize(original));
+    const auto& written = j["projectItems"].back()["stripOverlays"];
+    EXPECT_FALSE(written[0].contains("role"));
+    EXPECT_EQ(written[5]["role"], "Mask");
 }
 
 TEST(WorkspaceSerializerTest, AnUnknownEnumerationNameFallsBackToTheFirstValue)
@@ -322,6 +331,7 @@ TEST(WorkspaceSerializerTest, AnUnknownEnumerationNameFallsBackToTheFirstValue)
     j["outputProfiles"][1]["lastSlicePolicy"] = "SomethingNew";
     j["outputProfiles"][1]["outputFormat"]    = "AVIF";
     j["projectItems"].back()["stripOverlays"][1]["blend"] = "ColorDodge";
+    j["projectItems"].back()["stripOverlays"][5]["role"]  = "Censor";
     { std::ofstream out(tmp); out << j.dump(2); }
 
     const Models::Workspace loaded = ser.load(tmp.string());
@@ -329,6 +339,7 @@ TEST(WorkspaceSerializerTest, AnUnknownEnumerationNameFallsBackToTheFirstValue)
     EXPECT_EQ(loaded.outputProfiles()[1].lastSlicePolicy, Models::LastSlicePolicy::Crop);
     EXPECT_EQ(loaded.outputProfiles()[1].outputFormat,    Models::OutputFormat::PNG);
     EXPECT_EQ(loaded.projectItems.back().getStripOverlays()[1].blend, Models::BlendMode::Over);
+    EXPECT_EQ(loaded.projectItems.back().getStripOverlays()[5].role, Models::OverlayRole::Overlay);
 }
 
 TEST(WorkspaceSerializerTest, OptionalFieldsAbsentFromAnOlderFileTakeTheirDefaults)
@@ -402,6 +413,7 @@ TEST(WorkspaceSerializerTest, OptionalFieldsAbsentFromAnOlderFileTakeTheirDefaul
     const auto& ov = p.getStripOverlays()[0];
     EXPECT_TRUE(ov.enabled);
     EXPECT_EQ(ov.blend, Models::BlendMode::Over);
+    EXPECT_EQ(ov.role, Models::OverlayRole::Overlay);
     EXPECT_TRUE(ov.anchorInputUid.empty());
     EXPECT_DOUBLE_EQ(ov.wFrac, 0.0);
     const auto& in0 = p.getInputImages()[0];

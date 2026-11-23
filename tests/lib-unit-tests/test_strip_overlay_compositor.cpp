@@ -656,4 +656,84 @@ TEST(StripOverlayCompositorTest, RasterizeOverlaysSkipsUnusableEntriesAndKeepsOr
     EXPECT_EQ(loaded[1].h, 20);
 }
 
+// ---------------------------------------------------------------------------
+// Masks
+// ---------------------------------------------------------------------------
+
+namespace {
+
+/// A \p w × \p h box filled black: an overlay opaque all over.
+std::string squareSvg(int w, int h)
+{
+    const std::string sw = std::to_string(w);
+    const std::string sh = std::to_string(h);
+    return "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + sw + "\" height=\"" + sh + "\"><rect width=\"" + sw
+         + "\" height=\"" + sh + "\" fill=\"#000000\"/></svg>";
+}
+
+/// A mask covering its \p w × \p h box by \p cover (0 to 1), drawn hidden under the coverage class, as a consumer
+/// writes one so that only a library that knows masks sees it.
+std::string maskSvg(int w, int h, double cover)
+{
+    const std::string sw = std::to_string(w);
+    const std::string sh = std::to_string(h);
+    return "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + sw + "\" height=\"" + sh + "\"><g class=\""
+         + Models::k_maskCoverageClass + "\" opacity=\"0\"><rect width=\"" + sw + "\" height=\"" + sh
+         + "\" fill=\"#000000\" fill-opacity=\"" + std::to_string(cover) + "\"/></g></svg>";
+}
+
+/// The alpha of \p ov at (\p x, \p y) of its own bitmap.
+double alphaAt(const LoadedOverlay& ov, int x, int y)
+{
+    return pixel(ov.bitmap, x, y).back();
+}
+
+} // namespace
+
+TEST(StripOverlayCompositorTest, AMaskHidesTheOverlaysBelowItWhereItCovers)
+{
+    const TempSvg square(squareSvg(20, 20), "below");
+    const TempSvg mask(maskSvg(10, 20, 1.0), "mask");
+    const TempSvg half(maskSvg(10, 20, 0.5), "halfmask");
+    StripOverlayCompositor comp;
+
+    // Drawn as an ordinary overlay, the mask's asset is transparent: what does not know masks shows nothing.
+    const PixelBuffer plain = comp.rasterizeOverlay(mask.path(), 1.0);
+    ASSERT_TRUE(plain.isValid()) << vips_error_buffer();
+    EXPECT_NEAR(pixel(plain, 5, 10).back(), 0.0, 1.0);
+
+    // Below it, the mask over columns 5 to 14, above it.
+    std::vector<Models::PlacedOverlay> defs(3);
+    defs[0].uid = "below"; defs[0].assetPath = square.path();
+    defs[1].uid = "mask";  defs[1].assetPath = mask.path(); defs[1].x = 5; defs[1].role = Models::OverlayRole::Mask;
+    defs[2].uid = "above"; defs[2].assetPath = square.path();
+
+    const auto loaded = comp.rasterizeOverlays(defs);
+    ASSERT_EQ(loaded.size(), 2u) << "a mask is not drawn itself";
+    EXPECT_NEAR(alphaAt(loaded[0], 2, 10), 255.0, 1.0) << "below it, left of it: whole";
+    EXPECT_NEAR(alphaAt(loaded[0], 8, 10), 0.0, 1.0) << "below it, under it: hidden";
+    EXPECT_NEAR(alphaAt(loaded[0], 17, 10), 255.0, 1.0) << "below it, right of it: whole";
+    EXPECT_NEAR(alphaAt(loaded[1], 8, 10), 255.0, 1.0) << "above it: whole";
+
+    // On a slice, the page shows through where the mask cut the overlay.
+    const auto        cut   = comp.rasterizeOverlays({defs[0], defs[1]});   // the overlay below, cut
+    const PixelBuffer slice = comp.composite(makeSolid(20, 20, {255, 255, 255}), 0, cut);
+    EXPECT_NEAR(pixel(slice, 8, 10)[0], 255.0, 1.0) << "the page shows where the mask hides the overlay";
+    EXPECT_NEAR(pixel(slice, 2, 10)[0], 0.0, 1.0) << "the overlay elsewhere";
+
+    // Partly covering hides partly: half the alpha is left.
+    constexpr double k_halfAlpha = 255.0 / 2.0;
+    constexpr double k_rounding  = 2.0;   // the coverage and the cut each round to a whole step of 255
+    defs[1].assetPath = half.path();
+    EXPECT_NEAR(alphaAt(comp.rasterizeOverlays(defs)[0], 8, 10), k_halfAlpha, k_rounding);
+
+    // A mask turned off, or one whose box the overlay's does not meet, hides nothing.
+    defs[1].assetPath = mask.path();
+    defs[1].enabled   = false;
+    EXPECT_NEAR(alphaAt(comp.rasterizeOverlays(defs)[0], 8, 10), 255.0, 1.0);
+    defs[1].enabled = true;
+    defs[1].x       = 100;
+    EXPECT_NEAR(alphaAt(comp.rasterizeOverlays(defs)[0], 8, 10), 255.0, 1.0);
+}
+
 } // namespace Platemaker::Core

@@ -66,12 +66,14 @@ constexpr int k_target = 800;
 
 TEST(ResolveOverlayAnchorsTest, AddsTheAnchorPagesTopToThePageRelativeY)
 {
-    const auto out = Models::resolveOverlayAnchors({overlay("ovl-1", "file-c", 0.05, 0.025)},
-                                                   k_layout, k_target);
+    Models::StripOverlay mask = overlay("ovl-1", "file-c", 0.05, 0.025);
+    mask.role                 = Models::OverlayRole::Mask;
+    const auto out = Models::resolveOverlayAnchors({mask}, k_layout, k_target);
 
     ASSERT_EQ(out.size(), 1u);
     EXPECT_EQ(out[0].y, 270) << "20px down page C, whose top is at strip-Y 250";
     EXPECT_EQ(out[0].x, 40) << "x is measured from the strip's edge — every page shares that origin";
+    EXPECT_EQ(out[0].role, Models::OverlayRole::Mask) << "what it does is carried with where it is";
 }
 
 TEST(ResolveOverlayAnchorsTest, LeavesAnUnanchoredOverlayAtItsOwnStripY)

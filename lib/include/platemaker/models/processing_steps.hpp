@@ -107,8 +107,8 @@ inline constexpr std::array<ProcessingStepDef, 2> k_processingStepDefs = {{
  * Empty when nothing would alter the render (colour correction disabled *and* no enabled overlay), so a
  * project using neither has an empty signature — the same value a workspace saved before these steps
  * existed carries, so comparing against it never forces a needless re-render.  Any output-affecting
- * change — enabling/adjusting the grade, a page exclusion, an overlay's content (sha256), position or
- * enabled state — changes the string, so a caller folds a mismatch into its "config changed → full
+ * change — enabling/adjusting the grade, a page exclusion, an overlay's content (sha256), position,
+ * enabled state or role — changes the string, so a caller folds a mismatch into its "config changed → full
  * re-render" decision exactly like \c outputProfileSignature().
  *
  * Overlays are emitted in composite order (their z-order affects the output); excluded input uids are
@@ -152,7 +152,8 @@ inline constexpr std::array<ProcessingStepDef, 2> k_processingStepDefs = {{
             continue;
         s += "ov{" + o.sha256 + ";" + o.anchorInputUid + "@" + to_string(o.xFrac) + "," + to_string(o.yFrac)
            + "x" + to_string(o.wFrac)
-           + ";" + to_string(static_cast<int>(o.blend)) + "}";
+           + ";" + to_string(static_cast<int>(o.blend))
+           + (o.role == OverlayRole::Mask ? ";mask" : "") + "}";   // only a mask: no other signature changes
     }
 
     return s;

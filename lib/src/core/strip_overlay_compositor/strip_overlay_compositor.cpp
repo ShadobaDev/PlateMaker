@@ -56,9 +56,25 @@ VipsBlendMode toVipsBlend(Models::BlendMode b)
     }
 }
 
-} // namespace
+//! @p image laid at (@p x, @p y) in a transparent @p w × @p h layer, what lies outside it clipped; null on failure.
+VipsImage* laidIn(VipsImage* image, int x, int y, int w, int h)
+{
+    double bg[4] = {0.0, 0.0, 0.0, 0.0};
+    VipsArrayDouble* bgArr = vips_array_double_new(bg, 4);
+    VipsImage* layer = nullptr;
+    const int rc = vips_embed(image, &layer, x, y, w, h, "extend", VIPS_EXTEND_BACKGROUND, "background", bgArr, nullptr);
+    vips_area_unref(VIPS_AREA(bgArr));
+    return rc == 0 ? layer : nullptr;
+}
 
-PixelBuffer StripOverlayCompositor::rasterizeOverlay(const std::string& assetPath, double scale) const
+//! Shows what a mask's SVG covers (Models::k_maskCoverageClass): a rule beats the attribute that hides it.
+const std::string k_coverageStylesheet = std::string(".") + Models::k_maskCoverageClass + " { opacity: 1 }";
+
+/**
+ * \brief Loads @p assetPath at @p scale as RGBA (StripOverlayCompositor::rasterizeOverlay()); with @p coverage, an
+ *        SVG with what a mask covers shown.
+ */
+PixelBuffer load(const std::string& assetPath, double scale, bool coverage)
 {
     if (assetPath.empty())
         return {};
@@ -78,10 +94,12 @@ PixelBuffer StripOverlayCompositor::rasterizeOverlay(const std::string& assetPat
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     const bool vector = name.find("svg") != std::string::npos;
 
-    VipsImage* img = vector
-        ? vips_image_new_from_file(assetPath.c_str(), "access", VIPS_ACCESS_RANDOM,
-                                   "scale", scale, nullptr)
-        : vips_image_new_from_file(assetPath.c_str(), "access", VIPS_ACCESS_RANDOM, nullptr);
+    VipsImage* img = !vector  ? vips_image_new_from_file(assetPath.c_str(), "access", VIPS_ACCESS_RANDOM, nullptr)
+                   : coverage ? vips_image_new_from_file(assetPath.c_str(), "access", VIPS_ACCESS_RANDOM,
+                                                         "scale", scale, "stylesheet", k_coverageStylesheet.c_str(),
+                                                         nullptr)
+                              : vips_image_new_from_file(assetPath.c_str(), "access", VIPS_ACCESS_RANDOM,
+                                                         "scale", scale, nullptr);
     if (!img)
         return {};
 
@@ -120,7 +138,51 @@ PixelBuffer StripOverlayCompositor::rasterizeOverlay(const std::string& assetPat
     return PixelBuffer{img};
 }
 
-namespace {
+//! @p assetPath loaded @p width pixels wide (StripOverlayCompositor::rasterizeOverlayAtWidth()), as load().
+PixelBuffer loadAtWidth(const std::string& assetPath, int width, bool coverage)
+{
+    if (width <= 0)
+        return load(assetPath, 1.0, coverage);
+
+    // Probe for the natural width. libvips loaders are lazy, so this reads enough of the asset to know
+    // its size without decoding pixels — for an SVG, a parse of a few KB.
+    VipsImage* probe = vips_image_new_from_file(assetPath.c_str(), "access", VIPS_ACCESS_SEQUENTIAL,
+                                                nullptr);
+    if (!probe) {
+        vips_error_clear();
+        return {};
+    }
+    const int natural = probe->Xsize;
+    g_object_unref(probe);
+    if (natural <= 0)
+        return {};
+
+    return load(assetPath, static_cast<double>(width) / natural, coverage);
+}
+
+/**
+ * \brief Cuts @p mask out of every overlay in @p below that its box meets: each keeps its alpha times one less the
+ *        mask's (`DEST_OUT`). One it cannot be cut out of is left whole and logged, as a broken overlay is skipped.
+ */
+void cutBelow(std::vector<LoadedOverlay>& below, const LoadedOverlay& mask, const std::string& uid)
+{
+    for (LoadedOverlay& ov : below) {
+        if (mask.x >= ov.x + ov.w || mask.x + mask.w <= ov.x || mask.y >= ov.y + ov.h || mask.y + mask.h <= ov.y)
+            continue;
+        VipsImage* layer = laidIn(mask.bitmap.vipsImage(), mask.x - ov.x, mask.y - ov.y, ov.w, ov.h);
+        VipsImage* cut   = nullptr;
+        if (!layer || vips_composite2(ov.bitmap.vipsImage(), layer, &cut, VIPS_BLEND_MODE_DEST_OUT, nullptr) != 0) {
+            if (layer)
+                g_object_unref(layer);
+            PLATEMAKER_LOG(Log::StripOverlayCompositor,
+                           "mask '" + uid + "' not applied to an overlay: " + vips_error_buffer());
+            vips_error_clear();
+            continue;
+        }
+        g_object_unref(layer);
+        ov.bitmap = PixelBuffer{cut};
+    }
+}
 
 //! Flattens a loaded image to the RGBA bytes OverlayRaster promises. Shared by both entry points.
 OverlayRaster toRgba(const PixelBuffer& buf)
@@ -165,6 +227,11 @@ OverlayRaster toRgba(const PixelBuffer& buf)
 
 } // namespace
 
+PixelBuffer StripOverlayCompositor::rasterizeOverlay(const std::string& assetPath, double scale) const
+{
+    return load(assetPath, scale, /*coverage=*/false);
+}
+
 OverlayRaster StripOverlayCompositor::rasterizeOverlayRgba(const std::string& assetPath,
                                                            double scale) const
 {
@@ -203,23 +270,7 @@ OverlayRaster StripOverlayCompositor::rasterizeSvgRgba(const std::string& svg, d
 PixelBuffer StripOverlayCompositor::rasterizeOverlayAtWidth(const std::string& assetPath,
                                                             int width) const
 {
-    if (width <= 0)
-        return rasterizeOverlay(assetPath, 1.0);
-
-    // Probe for the natural width. libvips loaders are lazy, so this reads enough of the asset to know
-    // its size without decoding pixels — for an SVG, a parse of a few KB.
-    VipsImage* probe = vips_image_new_from_file(assetPath.c_str(), "access", VIPS_ACCESS_SEQUENTIAL,
-                                                nullptr);
-    if (!probe) {
-        vips_error_clear();
-        return {};
-    }
-    const int natural = probe->Xsize;
-    g_object_unref(probe);
-    if (natural <= 0)
-        return {};
-
-    return rasterizeOverlay(assetPath, static_cast<double>(width) / natural);
+    return loadAtWidth(assetPath, width, /*coverage=*/false);
 }
 
 std::vector<LoadedOverlay> StripOverlayCompositor::rasterizeOverlays(
@@ -232,7 +283,8 @@ std::vector<LoadedOverlay> StripOverlayCompositor::rasterizeOverlays(
         if (!ov.enabled || ov.assetPath.empty())
             continue;
 
-        PixelBuffer buf = rasterizeOverlayAtWidth(ov.assetPath, ov.width);
+        const bool  mask = ov.role == Models::OverlayRole::Mask;
+        PixelBuffer buf  = loadAtWidth(ov.assetPath, ov.width, mask);
         if (!buf.isValid()) {
             PLATEMAKER_LOG(Log::StripOverlayCompositor,
                     "skip overlay '" + ov.uid + "': cannot load '" + ov.assetPath + "': "
@@ -247,6 +299,11 @@ std::vector<LoadedOverlay> StripOverlayCompositor::rasterizeOverlays(
         lo.x = ov.x;
         lo.y = ov.y;
         lo.blend = ov.blend;
+        if (mask) {   // cuts what is below it, and is not drawn itself
+            cutBelow(out, lo, ov.uid);
+            PLATEMAKER_LOG(Log::StripOverlayCompositor, "applied mask '" + ov.uid + "'");
+            continue;
+        }
         PLATEMAKER_LOG(Log::StripOverlayCompositor,
                 "loaded overlay '" + ov.uid + "' " + std::to_string(lo.w) + "x" + std::to_string(lo.h)
                 + " @ (" + std::to_string(lo.x) + "," + std::to_string(lo.y) + ")");
@@ -289,15 +346,8 @@ PixelBuffer StripOverlayCompositor::composite(
 
         // Embed the overlay into a slice-sized transparent layer at its slice-local position. Any part
         // outside the slice is clipped, so an overlay straddling a slice cut lands on both slices.
-        const int ex = ov.x;
-        const int ey = ov.y - stripTopY;
-        double bg[4] = {0.0, 0.0, 0.0, 0.0};
-        VipsArrayDouble* bgArr = vips_array_double_new(bg, 4);
-        VipsImage* layer = nullptr;
-        const int erc = vips_embed(ov.bitmap.vipsImage(), &layer, ex, ey, sliceW, sliceH,
-                                   "extend", VIPS_EXTEND_BACKGROUND, "background", bgArr, nullptr);
-        vips_area_unref(VIPS_AREA(bgArr));
-        if (erc != 0)
+        VipsImage* layer = laidIn(ov.bitmap.vipsImage(), ov.x, ov.y - stripTopY, sliceW, sliceH);
+        if (!layer)
             failVips(work, "embed overlay layer");
 
         // Blend the layer onto the slice; transparent regions of the layer leave the slice untouched.

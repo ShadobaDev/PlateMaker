@@ -125,6 +125,19 @@ extern "C" int vips_bandjoin2(VipsImage* in1, VipsImage* in2, VipsImage** out, .
     return reinterpret_cast<Real>(Fault::real("vips_bandjoin2"))(in1, in2, out, nullptr);
 }
 
+// Two inputs and a mode: not the in/out shape. The library passes no options.
+static const bool fault_declared_composite2 = Fault::declare("vips_composite2");
+extern "C" int vips_composite2(VipsImage* base, VipsImage* overlay, VipsImage** out, VipsBlendMode mode, ...)
+{
+    switch (Fault::shoot("vips_composite2", out)) {
+    case Fault::Shot::Fail:  return Fault::vipsFailure("vips_composite2");
+    case Fault::Shot::Image: return 0;
+    case Fault::Shot::Pass:  break;
+    }
+    using Real = int (*)(VipsImage*, VipsImage*, VipsImage**, VipsBlendMode, ...);
+    return reinterpret_cast<Real>(Fault::real("vips_composite2"))(base, overlay, out, mode, nullptr);
+}
+
 // The matrix's values are the `...`: read them, then build it from an array.
 static const bool fault_declared_image_new_matrixv = Fault::declare("vips_image_new_matrixv");
 extern "C" VipsImage* vips_image_new_matrixv(int width, int height, ...)

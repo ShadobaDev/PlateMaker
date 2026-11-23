@@ -41,6 +41,23 @@ enum class BlendMode {
 };
 
 /**
+ * \brief What an overlay does to the strip: drawn onto it, or cutting the overlays below it.
+ */
+enum class OverlayRole {
+    Overlay, //!< Drawn onto the slices (the default).
+    Mask,    //!< Not drawn: hides the overlays below it where its asset covers them (StripOverlay::role).
+};
+
+/**
+ * \brief The class of what a mask's SVG covers, when it draws that hidden: a group with \c opacity="0".
+ *
+ * The library shows it when it rasterises a mask (a stylesheet sets its opacity to 1), and nothing else does: a
+ * viewer, or a library that does not know masks, draws the asset as the transparent image it is, rather than
+ * as a black shape over the strip.
+ */
+inline constexpr const char* k_maskCoverageClass = "platemaker-coverage";
+
+/**
  * \brief One text/bubble overlay composited onto the strip at render time (strip domain).
  *
  * The overlay is a consumer-authored image asset positioned by its top-left corner in **strip
@@ -126,6 +143,16 @@ struct StripOverlay {
     BlendMode blend   = BlendMode::Over; //!< How it blends onto the slice beneath.
 
     /**
+     * \brief Drawn (\c Overlay), or a \c Mask: its asset's alpha is how much it hides of every overlay **below**
+     *        it in composite order, where they meet — wholly where it is opaque, partly where it is partly so.
+     *
+     * The pages and the overlays above it are untouched, and a mask is never drawn itself; \c blend is not read.
+     * An SVG mask may draw what it covers hidden, under \c k_maskCoverageClass, so that only a library that
+     * knows masks sees it; a raster mask's alpha is read as it is. A disabled mask hides nothing.
+     */
+    OverlayRole role = OverlayRole::Overlay;
+
+    /**
      * \brief What the consumer made the asset from — its own editable description — as the text of a JSON
      *        object; empty for none.
      *
@@ -150,7 +177,8 @@ struct StripOverlay {
     {
         return uid == o.uid && assetPath == o.assetPath && sha256 == o.sha256
             && anchorInputUid == o.anchorInputUid && xFrac == o.xFrac && yFrac == o.yFrac
-            && wFrac == o.wFrac && enabled == o.enabled && blend == o.blend && content == o.content;
+            && wFrac == o.wFrac && enabled == o.enabled && blend == o.blend && role == o.role
+            && content == o.content;
     }
     [[nodiscard]] bool operator!=(const StripOverlay& o) const noexcept 
     { 
@@ -173,6 +201,7 @@ struct PlacedOverlay {
     int  width = 0;         //!< Rendered width in pixels; **0 = the asset's own size**.
     bool enabled = true;    //!< Carried through so the compositor skips it, exactly as before.
     BlendMode blend = BlendMode::Over;
+    OverlayRole role = OverlayRole::Overlay;   //!< Copied from the record.
 };
 
 /**
@@ -223,6 +252,7 @@ struct PlacedOverlay {
         p.assetPath = o.assetPath;
         p.enabled   = o.enabled;
         p.blend     = o.blend;
+        p.role      = o.role;
         p.x         = px(o.xFrac);
         p.width     = px(o.wFrac);   // 0 stays 0 — the asset's own size
 

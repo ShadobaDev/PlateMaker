@@ -17,6 +17,8 @@
 
 ### Added
 
+- **An overlay can be a mask** (`StripOverlay::role`): it is not drawn, and hides the overlays below it
+  where it covers them.
 - **`StripOverlay::content`**, the consumer's own description of an overlay's asset, saved in the workspace
   file as a JSON object beside the placement. The library stores it and never reads it; it is not part of
   staleness.

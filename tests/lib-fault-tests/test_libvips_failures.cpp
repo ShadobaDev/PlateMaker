@@ -245,6 +245,29 @@ TEST_F(LibvipsFailureTest, AnOverlayThatCannotBeMadeRgbaIsNoOverlay)
     }
 }
 
+TEST_F(LibvipsFailureTest, AMaskThatCannotBeCutOutLeavesTheOverlayWholeAndLeaksNothing)
+{
+    const Fault::Scratch scratch;
+    VipsImage* const     layer = Fault::blackImage(4, 4, 4);
+    const std::string    file  = Fault::save(layer, scratch.file("layer.png"));
+    g_object_unref(layer);
+    std::vector<Models::PlacedOverlay> defs(2);
+    defs[0].uid       = "below";
+    defs[0].assetPath = file;
+    defs[1].uid       = "mask";
+    defs[1].assetPath = file;
+    defs[1].role      = Models::OverlayRole::Mask;
+    const Core::StripOverlayCompositor compositor;
+
+    for (const char* function : {"vips_embed", "vips_composite2"}) {
+        SCOPED_TRACE(function);
+        const int before = Fault::liveObjects();
+        Fault::failCall(function);
+        EXPECT_EQ(compositor.rasterizeOverlays(defs).size(), 1u) << "the overlay below, kept as it was loaded";
+        EXPECT_EQ(Fault::liveObjects(), before);
+    }
+}
+
 TEST_F(LibvipsFailureTest, AnOverlayOfAnotherDepthIsCastToBytesOrIsNoOverlay)
 {
     const Fault::Scratch scratch;

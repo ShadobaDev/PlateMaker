@@ -70,6 +70,11 @@ NLOHMANN_JSON_SERIALIZE_ENUM(BlendMode, {
     {BlendMode::Lighten,  "Lighten"}
 })
 
+NLOHMANN_JSON_SERIALIZE_ENUM(OverlayRole, {
+    {OverlayRole::Overlay, "Overlay"},
+    {OverlayRole::Mask,    "Mask"}
+})
+
 NLOHMANN_JSON_SERIALIZE_ENUM(FileStatus, {
     {FileStatus::Pending,        "Pending"},
     {FileStatus::Processed,      "Processed"},

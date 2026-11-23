@@ -138,6 +138,12 @@ public:
      * come out of one \c Models::resolveOverlayAnchors() call against one target width, rather than from
      * a scale the caller had to remember to pass to two functions.
      *
+     * A **mask** (\c Models::OverlayRole::Mask) is not in the result: rasterised with what its SVG covers shown
+     * (\c Models::k_maskCoverageClass), it is cut out of every overlay before it in \p overlays that its box
+     * meets, each keeping its alpha times one less the mask's. So it hides only what is below it, before any
+     * slice is cut, and the slices need not know of it. A mask that fails to load, or to be cut out of one
+     * overlay, is logged and skipped there.
+     *
      * \param overlays Overlays already resolved to absolute strip pixels by
      *                 \c Models::resolveOverlayAnchors().
      * \return The successfully rasterised overlays with their placement; empty when none are usable.
