@@ -67,6 +67,19 @@ VipsImage* laidIn(VipsImage* image, int x, int y, int w, int h)
     return rc == 0 ? layer : nullptr;
 }
 
+/**
+ * \brief Starts libvips unless a call already has. The library does not own the vips lifecycle, and a consumer has no
+ *        vips headers to call VIPS_INIT with; the first calls here, vips_foreign_find_load() and a file's probe, do
+ *        not start it themselves (svgload does), so a preview that rasterised an overlay first crashed.
+ */
+void ensureVips()
+{
+    // GCOVR_EXCL_START: VIPS_INIT fails only on a broken install, never once a test has started libvips
+    if (VIPS_INIT("platemaker"))
+        vips_error_clear();   // a genuine init failure surfaces as the load failing below
+    // GCOVR_EXCL_STOP
+}
+
 //! Shows what a mask's SVG covers (Models::k_maskCoverageClass): a rule beats the attribute that hides it.
 const std::string k_coverageStylesheet = std::string(".") + Models::k_maskCoverageClass + " { opacity: 1 }";
 
@@ -78,6 +91,7 @@ PixelBuffer load(const std::string& assetPath, double scale, bool coverage)
 {
     if (assetPath.empty())
         return {};
+    ensureVips();
 
     // Vector and raster reach the requested size by genuinely different routes, and "scale" is not a
     // shared option: svgload takes it (it is a render resolution), pngload does not even accept the
@@ -143,6 +157,7 @@ PixelBuffer loadAtWidth(const std::string& assetPath, int width, bool coverage)
 {
     if (width <= 0)
         return load(assetPath, 1.0, coverage);
+    ensureVips();
 
     // Probe for the natural width. libvips loaders are lazy, so this reads enough of the asset to know
     // its size without decoding pixels — for an SVG, a parse of a few KB.

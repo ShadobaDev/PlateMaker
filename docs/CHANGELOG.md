@@ -43,6 +43,9 @@
 - **Hashing a file and packing a workspace read a cloud drive at full speed on Windows.** On Google
   Drive a file was read at about 25 MB/s, so checking a chapter's files took ten seconds and slowed every
   other read of the drive meanwhile; it now reads at the drive's own speed.
+- **Rasterising an overlay no longer crashes when it is the first image work a program does.**
+  `StripOverlayCompositor::rasterizeOverlay()`, `rasterizeOverlayRgba()` and `rasterizeOverlays()` now start
+  libvips themselves, as the colour corrector's RGBA preview already did.
 
 ## [0.6.0] — 06.11.2026
 
