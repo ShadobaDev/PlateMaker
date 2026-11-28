@@ -276,6 +276,15 @@ Models::Workspace everyEnumWorkspace()
         ov.role      = i == 5 ? Models::OverlayRole::Mask : Models::OverlayRole::Overlay;
         p.getStripOverlays().push_back(ov);
     }
+    const Models::CensorEffect effects[] = {Models::CensorEffect::Pixelate, Models::CensorEffect::Blur};
+    for (const Models::CensorEffect effect : effects) {
+        Models::StripOverlay ov;
+        ov.uid            = "censor-" + std::to_string(static_cast<int>(effect));
+        ov.role           = Models::OverlayRole::Censor;
+        ov.censor         = effect;
+        ov.censorSizeFrac = 0.025;
+        p.getStripOverlays().push_back(ov);
+    }
     return ws;
 }
 
@@ -310,6 +319,9 @@ TEST(WorkspaceSerializerTest, EveryEnumerationValueRoundTripsByName)
     for (std::size_t i = 0; i < before.getStripOverlays().size(); ++i) {
         EXPECT_EQ(after.getStripOverlays()[i].blend, before.getStripOverlays()[i].blend) << "overlay " << i;
         EXPECT_EQ(after.getStripOverlays()[i].role, before.getStripOverlays()[i].role) << "overlay " << i;
+        EXPECT_EQ(after.getStripOverlays()[i].censor, before.getStripOverlays()[i].censor) << "overlay " << i;
+        EXPECT_EQ(after.getStripOverlays()[i].censorSizeFrac, before.getStripOverlays()[i].censorSizeFrac)
+            << "overlay " << i;   // a stored value: written and read back exactly
     }
 
     // Only a mask writes its role: a workspace with none is written as it was before roles existed.
@@ -317,6 +329,12 @@ TEST(WorkspaceSerializerTest, EveryEnumerationValueRoundTripsByName)
     const auto& written = j["projectItems"].back()["stripOverlays"];
     EXPECT_FALSE(written[0].contains("role"));
     EXPECT_EQ(written[5]["role"], "Mask");
+    // And only a censor its effect.
+    EXPECT_FALSE(written[5].contains("censor"));
+    EXPECT_FALSE(written[5].contains("censorSizeFrac"));
+    EXPECT_EQ(written[6].value("role", ""), "Censor");
+    EXPECT_EQ(written[6].value("censor", ""), "Pixelate");
+    EXPECT_EQ(written[7].value("censor", ""), "Blur");
 }
 
 TEST(WorkspaceSerializerTest, AnUnknownEnumerationNameFallsBackToTheFirstValue)
@@ -331,7 +349,7 @@ TEST(WorkspaceSerializerTest, AnUnknownEnumerationNameFallsBackToTheFirstValue)
     j["outputProfiles"][1]["lastSlicePolicy"] = "SomethingNew";
     j["outputProfiles"][1]["outputFormat"]    = "AVIF";
     j["projectItems"].back()["stripOverlays"][1]["blend"] = "ColorDodge";
-    j["projectItems"].back()["stripOverlays"][5]["role"]  = "Censor";
+    j["projectItems"].back()["stripOverlays"][5]["role"]  = "Smudge";
     { std::ofstream out(tmp); out << j.dump(2); }
 
     const Models::Workspace loaded = ser.load(tmp.string());

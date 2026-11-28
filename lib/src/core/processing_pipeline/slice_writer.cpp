@@ -56,6 +56,7 @@ std::vector<LoadedOverlay> loadOverlaysForStrip(
     const std::vector<Models::StripOverlay>&    overlays,
     const std::unordered_map<std::string, int>& pageTopByInputUid,
     int                                         targetWidth,
+    ScaledStrip&                                strip,
     const ProcessingCallbacks&                  callbacks)
 {
     std::vector<std::string> orphaned;
@@ -67,7 +68,7 @@ std::vector<LoadedOverlay> loadOverlaysForStrip(
                 "Skipping overlay " + uid + ": the page it is anchored to is not in this render.");
 
     StripOverlayCompositor compositor;
-    return compositor.rasterizeOverlays(placed);
+    return compositor.rasterizeOverlays(placed, &strip);
 }
 
 } // namespace
@@ -87,6 +88,7 @@ int expectedSliceCount(int stripHeight, const Models::OutputProfile& outProfile)
 SliceWriter::SliceWriter(const RenderRequest&                        request,
                          const std::unordered_map<std::string, int>& pageTopByInputUid,
                          int                                         expectedTotal,
+                         ScaledStrip&                                strip,
                          const ProcessingCallbacks&                  callbacks)
     : m_request(request)
     , m_callbacks(callbacks)
@@ -116,7 +118,7 @@ SliceWriter::SliceWriter(const RenderRequest&                        request,
 
     // Last, so the orphan warnings keep their historical position after the thumbnail one.
     m_overlays = loadOverlaysForStrip(m_request.stripOverlays, pageTopByInputUid,
-                                      m_request.outputProfile.targetWidth, m_callbacks);
+                                      m_request.outputProfile.targetWidth, strip, m_callbacks);
 }
 
 std::string SliceWriter::sliceFileName(int index) const

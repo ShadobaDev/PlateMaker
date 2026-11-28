@@ -121,6 +121,16 @@ void ScaledStrip::append(ScaledImage image)
 int ScaledStrip::totalHeight() const noexcept { return m_totalHeight; }
 int ScaledStrip::width()       const noexcept { return m_width; }
 
+PixelBuffer ScaledStrip::span(int top, int height)
+{
+    if (top < 0 || height <= 0 || height > m_totalHeight - top)
+        throw std::invalid_argument("ScaledStrip::span() — rows [" + std::to_string(top) + ", +"
+                                    + std::to_string(height) + ") are not inside a strip "
+                                    + std::to_string(m_totalHeight) + " tall");
+    normalizeBandCounts();   // idempotent: a uniform strip returns at once
+    return buildSlice(/*index=*/-1, top, height).image;
+}
+
 // ---------------------------------------------------------------------------
 // buildSlice (private)
 // ---------------------------------------------------------------------------

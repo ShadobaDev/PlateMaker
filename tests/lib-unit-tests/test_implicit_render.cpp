@@ -711,4 +711,43 @@ TEST(SliceOutputTest, GreyscaleOverlayIsComposited)
     EXPECT_EQ(outcome.records.size(), 3u);
 }
 
+// A censor reads the strip before it is sliced: one over the cut between a red page and a blue one blurs each into
+// the other on both slices, and leaves the rest of them as they were.
+TEST(SliceOutputTest, ACensorAcrossACutBlursBothSlices)
+{
+    TempDir tmp("censor");
+    const std::string coverage = tmp.file("censor.svg");
+    {
+        std::ofstream f(coverage, std::ios::binary);
+        f << "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" height=\"40\"><g class=\""
+          << Models::k_maskCoverageClass << "\" opacity=\"0\"><rect width=\"100\" height=\"40\"/></g></svg>";
+    }
+    RenderRequest req = request({input(writeSolidPng(tmp, "a.png", 100, 100, 220, 0, 0)),
+                                 input(writeSolidPng(tmp, "b.png", 100, 100, 0, 0, 220))},
+                                {}, {}, tmp.dir());
+    Models::StripOverlay censor;
+    censor.uid            = "censor";
+    censor.assetPath      = coverage;
+    censor.yFrac          = 0.8;    // strip rows 80 to 119, round the cut at 100
+    censor.wFrac          = 1.0;
+    censor.role           = Models::OverlayRole::Censor;
+    censor.censor         = Models::CensorEffect::Blur;
+    censor.censorSizeFrac = 0.04;   // a sigma of 4 px at the 100 px target
+    req.stripOverlays     = {censor};
+
+    Infrastructure::CancellationToken cancel;
+    const auto outcome = ProcessingPipeline::render(req, cancel);
+    ASSERT_FALSE(outcome.failed) << (outcome.error ? outcome.error->message : "");
+    ASSERT_EQ(outcome.records.size(), 2u);
+
+    constexpr double k_untouched = 1.0;   // a channel no blur reached: as the page had it
+    const auto aboveCut = readPixel(tmp.file("output_001.png"), 50, 99);
+    const auto belowCut = readPixel(tmp.file("output_002.png"), 50, 0);
+    const auto away     = readPixel(tmp.file("output_001.png"), 50, 50);
+    EXPECT_GT(aboveCut[2], k_untouched) << "the blue below the cut blurred into the red page";
+    EXPECT_GT(belowCut[0], k_untouched) << "the red above the cut blurred into the blue page";
+    EXPECT_NEAR(away[0], 220.0, k_untouched);
+    EXPECT_NEAR(away[2], 0.0, k_untouched) << "away from the censor, the page as it was";
+}
+
 } // namespace Platemaker::Core

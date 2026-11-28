@@ -281,9 +281,13 @@ void to_json(nlohmann::json& j, const StripOverlay& v) {
         {"enabled",    v.enabled},
         {"blend",      v.blend}
     };
-    // Only a mask says so: a workspace with none is written as it was.
+    // Only a mask or a censor says so: a workspace with neither is written as it was.
     if (v.role != OverlayRole::Overlay)
         j["role"] = v.role;
+    if (v.role == OverlayRole::Censor) {
+        j["censor"]         = v.censor;
+        j["censorSizeFrac"] = v.censorSizeFrac;
+    }
     // Embedded as the object it is, so the file stays readable; parsed without throwing, and only an object
     // is written (StripOverlay::content).
     if (!v.content.empty()) {
@@ -304,6 +308,8 @@ void from_json(const nlohmann::json& j, StripOverlay& v) {
     if (j.contains("enabled"))    j.at("enabled").get_to(v.enabled);
     if (j.contains("blend"))      j.at("blend").get_to(v.blend); // additive (default Over)
     if (j.contains("role"))       j.at("role").get_to(v.role);   // additive (default Overlay)
+    if (j.contains("censor"))     j.at("censor").get_to(v.censor);
+    if (j.contains("censorSizeFrac")) j.at("censorSizeFrac").get_to(v.censorSizeFrac);
     // Additive: absent, or not an object → no content (StripOverlay::content).
     if (j.contains("content") && j.at("content").is_object())
         v.content = j.at("content").dump();

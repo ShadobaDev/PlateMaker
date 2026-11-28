@@ -72,7 +72,13 @@ NLOHMANN_JSON_SERIALIZE_ENUM(BlendMode, {
 
 NLOHMANN_JSON_SERIALIZE_ENUM(OverlayRole, {
     {OverlayRole::Overlay, "Overlay"},
-    {OverlayRole::Mask,    "Mask"}
+    {OverlayRole::Mask,    "Mask"},
+    {OverlayRole::Censor,  "Censor"}
+})
+
+NLOHMANN_JSON_SERIALIZE_ENUM(CensorEffect, {
+    {CensorEffect::Pixelate, "Pixelate"},
+    {CensorEffect::Blur,     "Blur"}
 })
 
 NLOHMANN_JSON_SERIALIZE_ENUM(FileStatus, {

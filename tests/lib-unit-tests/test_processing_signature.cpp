@@ -117,6 +117,21 @@ TEST(ProcessingSignatureTest, OverlayBlendModeAndRoleMatter)
     EXPECT_NE(processingConfigSignature(none, {over}), processingConfigSignature(none, {mask}));
     // Only a mask says so: every signature stored before masks existed stays what it was.
     EXPECT_EQ(processingConfigSignature(none, {over}).find("mask"), std::string::npos);
+
+    StripOverlay censor = over;
+    censor.role           = OverlayRole::Censor;
+    censor.censorSizeFrac = 0.02;
+    StripOverlay blur     = censor;
+    blur.censor           = CensorEffect::Blur;
+    StripOverlay stronger = censor;
+    stronger.censorSizeFrac = 0.04;
+    EXPECT_NE(processingConfigSignature(none, {over}), processingConfigSignature(none, {censor}));
+    EXPECT_NE(processingConfigSignature(none, {censor}), processingConfigSignature(none, {blur}));
+    EXPECT_NE(processingConfigSignature(none, {censor}), processingConfigSignature(none, {stronger}));
+    // A censor's fields say nothing on an overlay that is not one.
+    StripOverlay overWithSize = over;
+    overWithSize.censorSizeFrac = 0.04;
+    EXPECT_EQ(processingConfigSignature(none, {over}), processingConfigSignature(none, {overWithSize}));
 }
 
 TEST(ProcessingSignatureTest, OverlayOrderIsSignificant)

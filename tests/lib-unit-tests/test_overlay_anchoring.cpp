@@ -61,6 +61,8 @@ Models::StripOverlay overlay(const std::string& uid, const std::string& anchor,
 const std::unordered_map<std::string, int> k_layout{{"file-a", 0}, {"file-b", 100}, {"file-c", 250}};
 //! The width every fraction in these tests is measured against. Chosen so 0.05 is a round 40px.
 constexpr int k_target = 800;
+//! A size computed from a fraction: equal to its pixels within a double's rounding.
+constexpr double k_sizeTolerance = 1e-9;
 
 } // namespace
 
@@ -74,6 +76,15 @@ TEST(ResolveOverlayAnchorsTest, AddsTheAnchorPagesTopToThePageRelativeY)
     EXPECT_EQ(out[0].y, 270) << "20px down page C, whose top is at strip-Y 250";
     EXPECT_EQ(out[0].x, 40) << "x is measured from the strip's edge — every page shares that origin";
     EXPECT_EQ(out[0].role, Models::OverlayRole::Mask) << "what it does is carried with where it is";
+
+    Models::StripOverlay censor = overlay("ovl-2", "file-a", 0.0, 0.0);
+    censor.role                 = Models::OverlayRole::Censor;
+    censor.censor               = Models::CensorEffect::Blur;
+    censor.censorSizeFrac       = 0.0125;
+    const auto placed = Models::resolveOverlayAnchors({censor}, k_layout, k_target);
+    ASSERT_EQ(placed.size(), 1u);
+    EXPECT_EQ(placed[0].censor, Models::CensorEffect::Blur);
+    EXPECT_NEAR(placed[0].censorSize, 10.0, k_sizeTolerance) << "0.0125 of 800 px";
 }
 
 TEST(ResolveOverlayAnchorsTest, LeavesAnUnanchoredOverlayAtItsOwnStripY)

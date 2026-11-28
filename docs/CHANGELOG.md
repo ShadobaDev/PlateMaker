@@ -19,6 +19,9 @@
 
 - **An overlay can be a mask** (`StripOverlay::role`): it is not drawn, and hides the overlays below it
   where it covers them.
+- **An overlay can be a censor** (`OverlayRole::Censor`): it pixelates or blurs what is below it, the pages and
+  the overlays before it, where it covers them. `StripOverlayCompositor::obscureRgba()` applies the same effect
+  to a consumer's pixels, for a preview.
 - **`StripOverlay::content`**, the consumer's own description of an overlay's asset, saved in the workspace
   file as a JSON object beside the placement. The library stores it and never reads it; it is not part of
   staleness.

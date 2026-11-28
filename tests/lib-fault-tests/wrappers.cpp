@@ -37,6 +37,10 @@ FAULT_VIPS_OPERATION(icc_transform, (VipsImage* in, VipsImage** out, const char*
                      output_profile, out, in, out, output_profile)
 FAULT_VIPS_OPERATION(maplut, (VipsImage* in, VipsImage** out, VipsImage* lut, ...), lut, out, in, out, lut)
 FAULT_VIPS_OPERATION(resize, (VipsImage* in, VipsImage** out, double scale, ...), scale, out, in, out, scale)
+FAULT_VIPS_OPERATION(gaussblur, (VipsImage* in, VipsImage** out, double sigma, ...), sigma, out, in, out, sigma)
+FAULT_VIPS_OPERATION(shrink, (VipsImage* in, VipsImage** out, double hshrink, double vshrink, ...), vshrink, out,
+                     in, out, hshrink, vshrink)
+FAULT_VIPS_OPERATION(zoom, (VipsImage* in, VipsImage** out, int xfac, int yfac, ...), yfac, out, in, out, xfac, yfac)
 
 // --- libvips functions that are not operations ----------------------------------------------------
 FAULT_VIPS_IN_OUT(addalpha)

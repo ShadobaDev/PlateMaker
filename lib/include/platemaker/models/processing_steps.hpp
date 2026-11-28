@@ -153,7 +153,10 @@ inline constexpr std::array<ProcessingStepDef, 2> k_processingStepDefs = {{
         s += "ov{" + o.sha256 + ";" + o.anchorInputUid + "@" + to_string(o.xFrac) + "," + to_string(o.yFrac)
            + "x" + to_string(o.wFrac)
            + ";" + to_string(static_cast<int>(o.blend))
-           + (o.role == OverlayRole::Mask ? ";mask" : "") + "}";   // only a mask: no other signature changes
+           + (o.role == OverlayRole::Mask ? ";mask" : "")   // only a mask or a censor: no other signature changes
+           + (o.role == OverlayRole::Censor
+                  ? ";censor" + to_string(static_cast<int>(o.censor)) + "," + to_string(o.censorSizeFrac) : "")
+           + "}";
     }
 
     return s;

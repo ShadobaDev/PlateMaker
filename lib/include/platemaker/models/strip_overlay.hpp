@@ -46,6 +46,15 @@ enum class BlendMode {
 enum class OverlayRole {
     Overlay, //!< Drawn onto the slices (the default).
     Mask,    //!< Not drawn: hides the overlays below it where its asset covers them (StripOverlay::role).
+    Censor,  //!< Not drawn: pixelates or blurs what is below it where its asset covers it (StripOverlay::censor).
+};
+
+/**
+ * \brief How a censor (\c OverlayRole::Censor) obscures what is below it.
+ */
+enum class CensorEffect {
+    Pixelate, //!< Blocks \c StripOverlay::censorSizeFrac wide, each the mean of its pixels, on the strip's grid.
+    Blur,     //!< A Gaussian blur whose sigma is \c StripOverlay::censorSizeFrac.
 };
 
 /**
@@ -153,6 +162,22 @@ struct StripOverlay {
     OverlayRole role = OverlayRole::Overlay;
 
     /**
+     * \brief A censor's effect; read only when \c role is \c OverlayRole::Censor.
+     *
+     * A censor is not drawn: what is below it, the strip and the overlays before it in composite order, is
+     * obscured by the effect where its asset covers it, wholly where the asset is opaque, partly where it is partly
+     * so. It is drawn in its place in composite order, so the overlays above it are untouched and a mask above it
+     * cuts it as any overlay (what is below it then shows as it is). Its asset covers as a mask's does
+     * (\c k_maskCoverageClass).
+     */
+    CensorEffect censor = CensorEffect::Pixelate;
+    /**
+     * \brief The censor's strength, in the placement's unit (a fraction of the target width): Pixelate's block, Blur's
+     *        sigma. Read only for a censor; one that comes to under a pixel obscures nothing.
+     */
+    double censorSizeFrac = 0.0;
+
+    /**
      * \brief What the consumer made the asset from — its own editable description — as the text of a JSON
      *        object; empty for none.
      *
@@ -178,7 +203,7 @@ struct StripOverlay {
         return uid == o.uid && assetPath == o.assetPath && sha256 == o.sha256
             && anchorInputUid == o.anchorInputUid && xFrac == o.xFrac && yFrac == o.yFrac
             && wFrac == o.wFrac && enabled == o.enabled && blend == o.blend && role == o.role
-            && content == o.content;
+            && censor == o.censor && censorSizeFrac == o.censorSizeFrac && content == o.content;
     }
     [[nodiscard]] bool operator!=(const StripOverlay& o) const noexcept 
     { 
@@ -202,6 +227,8 @@ struct PlacedOverlay {
     bool enabled = true;    //!< Carried through so the compositor skips it, exactly as before.
     BlendMode blend = BlendMode::Over;
     OverlayRole role = OverlayRole::Overlay;   //!< Copied from the record.
+    CensorEffect censor = CensorEffect::Pixelate;   //!< Copied from the record.
+    double censorSize = 0.0;   //!< The censor's strength in this render's pixels (\c StripOverlay::censorSizeFrac).
 };
 
 /**
@@ -253,6 +280,8 @@ struct PlacedOverlay {
         p.enabled   = o.enabled;
         p.blend     = o.blend;
         p.role      = o.role;
+        p.censor    = o.censor;
+        p.censorSize = o.censorSizeFrac * targetWidth;   // not rounded: a sigma need not be whole
         p.x         = px(o.xFrac);
         p.width     = px(o.wFrac);   // 0 stays 0 — the asset's own size
 
