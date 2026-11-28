@@ -145,7 +145,12 @@ ctest --preset linux-asan
 
 ## Local coverage report (Linux / WSL, as CI measures it)
 
+gcovr comes from pipx, so it is the latest release, as CI's pip install is: the distribution's
+`gcovr` package can be a major version behind (7.2 on Ubuntu 26.04). pytest (the CLI tests) can come
+from the distribution.
+
 ```bash
+sudo apt install pipx python3-pytest && pipx install gcovr   # once
 cmake --preset linux-coverage
 cmake --build --preset linux-coverage
 ctest --preset linux-coverage          # the fault-injection tests run here only (ELF)
