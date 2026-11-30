@@ -63,6 +63,7 @@ struct PLATEMAKER_EXPORT LoadedOverlay {
     int w = 0;            //!< Bitmap width in pixels.
     int h = 0;            //!< Bitmap height in pixels.
     Models::BlendMode blend = Models::BlendMode::Over; //!< How it blends onto the slice.
+    std::string group;    //!< Its group's uid (\c PlacedOverlay::group): a mask in a group cuts only its group.
 };
 
 /**

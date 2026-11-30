@@ -54,6 +54,7 @@ std::string zeroPad(int n, int width)
  */
 std::vector<LoadedOverlay> loadOverlaysForStrip(
     const std::vector<Models::StripOverlay>&    overlays,
+    const std::vector<Models::OverlayGroup>&    groups,
     const std::unordered_map<std::string, int>& pageTopByInputUid,
     int                                         targetWidth,
     ScaledStrip&                                strip,
@@ -61,7 +62,7 @@ std::vector<LoadedOverlay> loadOverlaysForStrip(
 {
     std::vector<std::string> orphaned;
     const std::vector<Models::PlacedOverlay> placed =
-        Models::resolveOverlayAnchors(overlays, pageTopByInputUid, targetWidth, &orphaned);
+        Models::resolveOverlayAnchors(overlays, groups, pageTopByInputUid, targetWidth, &orphaned);
 
     for (const auto& uid : orphaned)
         emitLog(callbacks.onLog, ProcessingLogLevel::Warning,
@@ -117,7 +118,7 @@ SliceWriter::SliceWriter(const RenderRequest&                        request,
     }
 
     // Last, so the orphan warnings keep their historical position after the thumbnail one.
-    m_overlays = loadOverlaysForStrip(m_request.stripOverlays, pageTopByInputUid,
+    m_overlays = loadOverlaysForStrip(m_request.stripOverlays, m_request.overlayGroups, pageTopByInputUid,
                                       m_request.outputProfile.targetWidth, strip, m_callbacks);
 }
 

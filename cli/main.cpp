@@ -1694,6 +1694,7 @@ static int cmdProcess(const Opts& opts)
     request.outputDirectory  = outputDir;
     request.colourCorrection = project.colourCorrection;
     request.stripOverlays    = project.getStripOverlays();
+    request.overlayGroups    = project.getOverlayGroups();
     if (partial)
         request.onlySlices = dirtySlices;
     // thumbnailCacheDir stays empty: the CLI has nothing to preview, so it pays nothing.
@@ -1746,7 +1747,7 @@ static int cmdProcess(const Opts& opts)
     project.outputSignature = Platemaker::Models::outputProfileSignature(outProfile);
     // Same, for the colour-correction / overlay config (empty when none is configured).
     project.processingSignature = Platemaker::Models::processingConfigSignature(
-        project.colourCorrection, project.getStripOverlays());
+        project.colourCorrection, project.getStripOverlays(), project.getOverlayGroups());
 
     try {
         WorkspaceSerializer{}.save(ws, wsFile);

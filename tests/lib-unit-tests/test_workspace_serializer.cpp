@@ -433,6 +433,8 @@ TEST(WorkspaceSerializerTest, OptionalFieldsAbsentFromAnOlderFileTakeTheirDefaul
     EXPECT_EQ(ov.blend, Models::BlendMode::Over);
     EXPECT_EQ(ov.role, Models::OverlayRole::Overlay);
     EXPECT_TRUE(ov.anchorInputUid.empty());
+    EXPECT_TRUE(ov.groupUid.empty());
+    EXPECT_TRUE(p.getOverlayGroups().empty());
     EXPECT_DOUBLE_EQ(ov.wFrac, 0.0);
     const auto& in0 = p.getInputImages()[0];
     EXPECT_FALSE(in0.uid.empty()) << "an input without a uid gets one on load";
@@ -708,7 +710,9 @@ TEST(WorkspaceSerializerTest, RoundTripPreservesProcessingSteps)
     ovl.enabled        = true;
     ovl.blend          = Models::BlendMode::Multiply;
     ovl.content        = R"({"shape":{"kind":"box"},"text":{"body":"HEY!"}})";   // the consumer's, kept as it is
+    ovl.groupUid       = "grp-1";
     proj.getStripOverlays().push_back(std::move(ovl));
+    proj.getOverlayGroups().push_back({"grp-1", "Page 4", false, true});
     original.projectItems.push_back(std::move(proj));
 
     const std::filesystem::path tmp =
@@ -745,11 +749,31 @@ TEST(WorkspaceSerializerTest, RoundTripPreservesProcessingSteps)
               nlohmann::json::parse(original.projectItems.front().getStripOverlays()[0].content));
     EXPECT_EQ(p.getStripOverlays()[0], original.projectItems.front().getStripOverlays()[0])
         << "the content's text comes back as it was written, so an overlay compares equal to itself";
+    EXPECT_EQ(p.getStripOverlays()[0].groupUid, "grp-1");
+    EXPECT_EQ(p.getOverlayGroups(), original.projectItems.front().getOverlayGroups()) << "name, mute and collapse";
+    // So the comparison sees the group too: an overlay moved to another group, or a group opened, is an edit.
+    Models::StripOverlay moved = p.getStripOverlays()[0];
+    moved.groupUid             = "grp-2";
+    EXPECT_NE(moved, p.getStripOverlays()[0]);
+    Models::OverlayGroup opened = p.getOverlayGroups()[0];
+    opened.collapsed            = !opened.collapsed;
+    EXPECT_NE(opened, p.getOverlayGroups()[0]);
 
     // In the file it is the object itself, not a string holding one: a reader of the workspace sees it.
     nlohmann::json j;
     { std::ifstream in(tmp); in >> j; }
     EXPECT_TRUE(j["projectItems"][0]["stripOverlays"][0]["content"].is_object());
+
+    // With no group, neither key is written: a workspace with none is written as it was.
+    Models::Workspace plain = makeMinimalWorkspace();
+    Models::ProjectItem ungrouped;
+    ungrouped.name = "Plain";
+    ungrouped.getStripOverlays().push_back(Models::StripOverlay{});
+    plain.projectItems.push_back(std::move(ungrouped));
+    ser.save(plain, tmp.string());
+    { std::ifstream in(tmp); in >> j; }
+    EXPECT_FALSE(j["projectItems"][0].contains("overlayGroups"));
+    EXPECT_FALSE(j["projectItems"][0]["stripOverlays"][0].contains("groupUid"));
 
     std::filesystem::remove(tmp);
 }

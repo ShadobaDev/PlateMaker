@@ -113,6 +113,12 @@ struct PLATEMAKER_EXPORT RenderRequest {
      */
     std::vector<Models::StripOverlay> stripOverlays;
 
+    /**
+     * \brief The overlay groups \c stripOverlays name (\c ProjectItem::getOverlayGroups()): a muted group's overlays
+     *        are not composited, and a mask in a group cuts only that group's overlays.
+     */
+    std::vector<Models::OverlayGroup> overlayGroups;
+
     // -----------------------------------------------------------------------
     // Partial re-render
     // -----------------------------------------------------------------------

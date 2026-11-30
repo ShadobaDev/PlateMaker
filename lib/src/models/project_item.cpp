@@ -49,6 +49,7 @@ ProjectItem::ProjectItem(ProjectItem&& other) noexcept
     , m_inputImages(std::move(other.m_inputImages))
     , m_outputImages(std::move(other.m_outputImages))
     , m_stripOverlays(std::move(other.m_stripOverlays))
+    , m_overlayGroups(std::move(other.m_overlayGroups))
     , m_outputDirectory(std::move(other.m_outputDirectory))
     , m_isUpToDate(other.m_isUpToDate)
     , m_inputToOutputLookup(std::move(other.m_inputToOutputLookup))
@@ -71,6 +72,7 @@ ProjectItem& ProjectItem::operator=(ProjectItem&& other) noexcept
         m_inputImages        = std::move(other.m_inputImages);
         m_outputImages       = std::move(other.m_outputImages);
         m_stripOverlays       = std::move(other.m_stripOverlays);
+        m_overlayGroups       = std::move(other.m_overlayGroups);
         m_outputDirectory    = std::move(other.m_outputDirectory);
         m_isUpToDate          = other.m_isUpToDate;
         m_inputToOutputLookup = std::move(other.m_inputToOutputLookup);
@@ -197,6 +199,43 @@ bool ProjectItem::removeOverlay(const std::string& overlayUid)
     if (it == m_stripOverlays.end())
         return false;
     m_stripOverlays.erase(it);
+    return true;
+}
+
+std::vector<OverlayGroup>& ProjectItem::getOverlayGroups() noexcept
+{
+    return m_overlayGroups;
+}
+
+const std::vector<OverlayGroup>& ProjectItem::getOverlayGroups() const noexcept
+{
+    return m_overlayGroups;
+}
+
+std::string ProjectItem::addOverlayGroup(const std::string& groupName)
+{
+    std::vector<std::string> taken;
+    taken.reserve(m_overlayGroups.size());
+    for (const auto& g : m_overlayGroups)
+        taken.push_back(g.uid);
+
+    OverlayGroup group;
+    group.uid  = Infrastructure::makeUniqueId("grp", taken);
+    group.name = groupName;
+    m_overlayGroups.push_back(std::move(group));
+    return m_overlayGroups.back().uid;
+}
+
+bool ProjectItem::removeOverlayGroup(const std::string& groupUid)
+{
+    const auto it = std::find_if(m_overlayGroups.begin(), m_overlayGroups.end(),
+                                 [&](const OverlayGroup& g) { return g.uid == groupUid; });
+    if (it == m_overlayGroups.end())
+        return false;
+    m_overlayGroups.erase(it);
+    for (auto& o : m_stripOverlays)   // its overlays stay, in no group
+        if (o.groupUid == groupUid)
+            o.groupUid.clear();
     return true;
 }
 
@@ -407,7 +446,7 @@ StalenessReport ProjectItem::detectStaleness(
     // project that never used a step matches and stays quiet — but turning a step back *off* must
     // still differ from the non-empty signature stored when it was on, and re-render.
     const std::string currentProcessing =
-        processingConfigSignature(colourCorrection, m_stripOverlays);
+        processingConfigSignature(colourCorrection, m_stripOverlays, m_overlayGroups);
     report.processingStepsChanged = processingSignature != currentProcessing;
 
     return report;

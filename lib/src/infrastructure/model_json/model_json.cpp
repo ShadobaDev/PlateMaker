@@ -288,6 +288,8 @@ void to_json(nlohmann::json& j, const StripOverlay& v) {
         j["censor"]         = v.censor;
         j["censorSizeFrac"] = v.censorSizeFrac;
     }
+    if (!v.groupUid.empty())   // only in a group: a workspace with none is written as it was
+        j["groupUid"] = v.groupUid;
     // Embedded as the object it is, so the file stays readable; parsed without throwing, and only an object
     // is written (StripOverlay::content).
     if (!v.content.empty()) {
@@ -310,9 +312,26 @@ void from_json(const nlohmann::json& j, StripOverlay& v) {
     if (j.contains("role"))       j.at("role").get_to(v.role);   // additive (default Overlay)
     if (j.contains("censor"))     j.at("censor").get_to(v.censor);
     if (j.contains("censorSizeFrac")) j.at("censorSizeFrac").get_to(v.censorSizeFrac);
+    if (j.contains("groupUid"))   j.at("groupUid").get_to(v.groupUid);   // additive (default: in no group)
     // Additive: absent, or not an object → no content (StripOverlay::content).
     if (j.contains("content") && j.at("content").is_object())
         v.content = j.at("content").dump();
+}
+
+// --- OverlayGroup ---
+void to_json(nlohmann::json& j, const OverlayGroup& v) {
+    j = nlohmann::json{
+        {"uid",       v.uid},
+        {"name",      v.name},
+        {"enabled",   v.enabled},
+        {"collapsed", v.collapsed}
+    };
+}
+void from_json(const nlohmann::json& j, OverlayGroup& v) {
+    if (j.contains("uid"))       j.at("uid").get_to(v.uid);
+    if (j.contains("name"))      j.at("name").get_to(v.name);
+    if (j.contains("enabled"))   j.at("enabled").get_to(v.enabled);
+    if (j.contains("collapsed")) j.at("collapsed").get_to(v.collapsed);
 }
 
 // --- InputFile ---
@@ -404,6 +423,8 @@ void to_json(nlohmann::json& j, const ProjectItem& v) {
         {"outputFiles",      v.getOutputImages()},
         {"outputDirectory",  v.getOutputDirectory()}
     };
+    if (!v.getOverlayGroups().empty())   // only with groups: a workspace with none is written as it was
+        j["overlayGroups"] = v.getOverlayGroups();
 }
 void from_json(const nlohmann::json& j, ProjectItem& v) {
     if (j.contains("name"))             j.at("name").get_to(v.name);
@@ -424,6 +445,7 @@ void from_json(const nlohmann::json& j, ProjectItem& v) {
     if (j.contains("colourCorrection")) j.at("colourCorrection").get_to(v.colourCorrection);
     // Additive: absent → 0 → the overlays were authored at whatever this render targets.
     if (j.contains("stripOverlays"))    j.at("stripOverlays").get_to(v.getStripOverlays());
+    if (j.contains("overlayGroups"))    j.at("overlayGroups").get_to(v.getOverlayGroups());   // additive
     j.at("inputFiles").get_to(v.getInputImages());
     j.at("outputFiles").get_to(v.getOutputImages());
     j.at("outputDirectory").get_to(v.getOutputDirectory());

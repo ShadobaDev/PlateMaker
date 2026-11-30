@@ -271,6 +271,30 @@ public:
      */
     bool removeOverlay(const std::string& overlayUid);
 
+    /**
+     * \brief The project's overlay groups (see \c OverlayGroup); an overlay names its own (\c StripOverlay::groupUid).
+     * \return Mutable reference, for renaming, muting or collapsing a group, and for the codec.
+     */
+    [[nodiscard]] std::vector<OverlayGroup>& getOverlayGroups() noexcept;
+
+    /// \overload Const accessor for read-only contexts (render feed, staleness signature).
+    [[nodiscard]] const std::vector<OverlayGroup>& getOverlayGroups() const noexcept;
+
+    /**
+     * \brief Adds an empty, enabled group named @p groupName and returns its minted \c "grp-<hex>" uid.
+     *
+     * An overlay joins it by taking the uid as its \c StripOverlay::groupUid.
+     */
+    std::string addOverlayGroup(const std::string& groupName);
+
+    /**
+     * \brief Removes the group with @p groupUid; its overlays stay, in no group.
+     *
+     * Removing a group's overlays with it is the consumer's: \c removeOverlay() each, then this.
+     * \return \c true if a group was removed, \c false if @p groupUid was not found.
+     */
+    bool removeOverlayGroup(const std::string& groupUid);
+
     // -----------------------------------------------------------------------
     // Queries
     // -----------------------------------------------------------------------
@@ -468,6 +492,7 @@ private:
     std::vector<InputFile>    m_inputImages;     //!< Ordered input image list.
     std::vector<OutputFile>   m_outputImages;    //!< Output slice list from last run.
     std::vector<StripOverlay> m_stripOverlays;    //!< Overlay inventory (see getStripOverlays() / addOverlay()).
+    std::vector<OverlayGroup> m_overlayGroups;    //!< Overlay groups (see getOverlayGroups() / addOverlayGroup()).
     std::string               m_outputDirectory; //!< Absolute path for output slices.
 
     bool m_isUpToDate = false; //!< Updated by sanitize() / applyProcessingResults().

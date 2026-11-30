@@ -135,6 +135,8 @@ void from_json(const nlohmann::json& j, ColourCorrection& v);
 
 void to_json(nlohmann::json& j, const StripOverlay& v);
 void from_json(const nlohmann::json& j, StripOverlay& v);
+void to_json(nlohmann::json& j, const OverlayGroup& v);
+void from_json(const nlohmann::json& j, OverlayGroup& v);
 
 void to_json(nlohmann::json& j, const InputFile& v);
 void from_json(const nlohmann::json& j, InputFile& v);

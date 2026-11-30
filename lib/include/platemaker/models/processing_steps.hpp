@@ -108,7 +108,8 @@ inline constexpr std::array<ProcessingStepDef, 2> k_processingStepDefs = {{
  * project using neither has an empty signature — the same value a workspace saved before these steps
  * existed carries, so comparing against it never forces a needless re-render.  Any output-affecting
  * change — enabling/adjusting the grade, a page exclusion, an overlay's content (sha256), position,
- * enabled state or role — changes the string, so a caller folds a mismatch into its "config changed → full
+ * enabled state, role, group or its group's mute — changes the string, so a caller folds a mismatch into its
+ * "config changed → full
  * re-render" decision exactly like \c outputProfileSignature().
  *
  * Overlays are emitted in composite order (their z-order affects the output); excluded input uids are
@@ -122,7 +123,7 @@ inline constexpr std::array<ProcessingStepDef, 2> k_processingStepDefs = {{
  * re-render on its own axis.
  */
 [[nodiscard]] inline std::string processingConfigSignature(
-    const ColourCorrection& cc, const std::vector<StripOverlay>& overlays)
+    const ColourCorrection& cc, const std::vector<StripOverlay>& overlays, const std::vector<OverlayGroup>& groups)
 {
     using std::to_string;
     const auto curveSig = [](const std::vector<CurvePoint>& pts) {
@@ -148,7 +149,8 @@ inline constexpr std::array<ProcessingStepDef, 2> k_processingStepDefs = {{
     }
 
     for (const auto& o : overlays) {
-        if (!o.enabled)
+        const OverlayGroup* group = groupOf(o, groups);   // the render's own reading: a missing group is none
+        if (!o.enabled || (group && !group->enabled))
             continue;
         s += "ov{" + o.sha256 + ";" + o.anchorInputUid + "@" + to_string(o.xFrac) + "," + to_string(o.yFrac)
            + "x" + to_string(o.wFrac)
@@ -156,6 +158,7 @@ inline constexpr std::array<ProcessingStepDef, 2> k_processingStepDefs = {{
            + (o.role == OverlayRole::Mask ? ";mask" : "")   // only a mask or a censor: no other signature changes
            + (o.role == OverlayRole::Censor
                   ? ";censor" + to_string(static_cast<int>(o.censor)) + "," + to_string(o.censorSizeFrac) : "")
+           + (group ? ";g" + group->uid : "")   // only in a group: what a mask in it reaches
            + "}";
     }
 

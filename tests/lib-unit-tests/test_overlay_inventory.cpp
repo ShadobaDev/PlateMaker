@@ -118,6 +118,25 @@ TEST(OverlayInventoryTest, RemoveOverlayById)
     EXPECT_FALSE(proj.removeOverlay("ovl-nonexistent"));
     ASSERT_EQ(proj.getStripOverlays().size(), 1u);
     EXPECT_EQ(proj.getStripOverlays().front().uid, u2);
+
+    // Groups: each a minted uid, empty and enabled; removing one leaves its overlays, in no group.
+    const std::string g1 = proj.addOverlayGroup("Page 1");
+    const std::string g2 = proj.addOverlayGroup("Page 2");
+    EXPECT_EQ(g1.rfind("grp-", 0), 0u);
+    EXPECT_NE(g1, g2);
+    ASSERT_EQ(proj.getOverlayGroups().size(), 2u);
+    EXPECT_EQ(proj.getOverlayGroups()[0].name, "Page 1");
+    EXPECT_TRUE(proj.getOverlayGroups()[0].enabled);
+    const std::string u3 = proj.addOverlay(f1, 0.0, 0.0, 0.0);
+    proj.getStripOverlays()[0].groupUid = g1;
+    proj.getStripOverlays()[1].groupUid = g2;
+    EXPECT_TRUE(proj.removeOverlayGroup(g1));
+    EXPECT_FALSE(proj.removeOverlayGroup(g1));
+    ASSERT_EQ(proj.getOverlayGroups().size(), 1u);
+    ASSERT_EQ(proj.getStripOverlays().size(), 2u) << "its overlays stay";
+    EXPECT_TRUE(proj.getStripOverlays()[0].groupUid.empty());
+    EXPECT_EQ(proj.getStripOverlays()[1].groupUid, g2) << "another group's overlays are untouched";
+    EXPECT_EQ(proj.getStripOverlays()[1].uid, u3);
 }
 
 TEST(OverlayInventoryTest, AnUnhashableAssetIsAddedWithoutDedup)

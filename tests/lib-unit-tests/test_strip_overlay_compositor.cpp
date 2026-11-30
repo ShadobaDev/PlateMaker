@@ -735,6 +735,17 @@ TEST(StripOverlayCompositorTest, AMaskHidesTheOverlaysBelowItWhereItCovers)
     defs[1].enabled = true;
     defs[1].x       = 100;
     EXPECT_NEAR(alphaAt(comp.rasterizeOverlays(defs)[0], 8, 10), 255.0, 1.0);
+
+    // A mask in a group cuts only its group's overlays; one in no group cuts those in groups too.
+    defs[1].x     = 5;
+    defs[1].group = "grp-1";
+    EXPECT_NEAR(alphaAt(comp.rasterizeOverlays(defs)[0], 8, 10), 255.0, 1.0) << "below it, in no group: whole";
+    defs[0].group = "grp-2";
+    EXPECT_NEAR(alphaAt(comp.rasterizeOverlays(defs)[0], 8, 10), 255.0, 1.0) << "below it, in another group: whole";
+    defs[0].group = "grp-1";
+    EXPECT_NEAR(alphaAt(comp.rasterizeOverlays(defs)[0], 8, 10), 0.0, 1.0) << "below it, in its group: hidden";
+    defs[1].group.clear();
+    EXPECT_NEAR(alphaAt(comp.rasterizeOverlays(defs)[0], 8, 10), 0.0, 1.0) << "a mask in no group reaches into one";
 }
 
 // ---------------------------------------------------------------------------
@@ -890,6 +901,17 @@ TEST(StripOverlayCompositorTest, ACensorObscuresTheOverlaysBelowItAndNotThoseAbo
     const auto masked = comp.rasterizeOverlays(defs, &strip);
     ASSERT_EQ(masked.size(), 3u);
     EXPECT_NEAR(stripPixel(masked[1], 13, 5).back(), 0.0, k_meanRound);
+
+    // A mask in a group cuts it only when it is in that group; in a group, it still obscures what is in none.
+    defs[2].group = "grp-1";
+    EXPECT_NEAR(stripPixel(comp.rasterizeOverlays(defs, &strip)[1], 13, 5).back(), k_white, k_meanRound)
+        << "a mask of a group it is not in";
+    defs[1].group = "grp-1";
+    EXPECT_NEAR(stripPixel(comp.rasterizeOverlays(defs, &strip)[1], 13, 5).back(), 0.0, k_meanRound)
+        << "a mask of its own group";
+    defs[2].enabled = false;
+    EXPECT_NEAR(stripPixel(comp.rasterizeOverlays(defs, &strip)[1], 13, 5)[0], k_white, k_meanRound)
+        << "the red below it, in no group, obscured";
 }
 
 TEST(StripOverlayCompositorTest, ACensorBlursAndRepeatsTheStripsEdges)

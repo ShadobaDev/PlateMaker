@@ -4,6 +4,9 @@
 
 ### Changed
 
+- **Breaking — `processingConfigSignature()` and `resolveOverlayAnchors()` take the project's overlay groups**
+  (`ProjectItem::getOverlayGroups()`), after the overlays: a muted group or an overlay's group changes the render.
+  Pass `{}` for a project with no groups.
 - **Breaking — `ProjectEditor::sanitize()` records disk facts only.** It takes no arguments and no
   longer writes `FileStatus::Desynchronized`: a configuration change leaves every status clean. Ask
   `ProjectItem::detectFileStaleness()` which files are out of sync, and `detectStaleness()` whether the
@@ -22,6 +25,8 @@
 - **An overlay can be a censor** (`OverlayRole::Censor`): it pixelates or blurs what is below it, the pages and
   the overlays before it, where it covers them. `StripOverlayCompositor::obscureRgba()` applies the same effect
   to a consumer's pixels, for a preview.
+- **Overlay groups** (`OverlayGroup`, `ProjectItem::addOverlayGroup()`, `StripOverlay::groupUid`,
+  `RenderRequest::overlayGroups`): a group can be muted, and a mask in a group hides only that group's overlays.
 - **`StripOverlay::content`**, the consumer's own description of an overlay's asset, saved in the workspace
   file as a JSON object beside the placement. The library stores it and never reads it; it is not part of
   staleness.

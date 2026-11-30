@@ -70,7 +70,7 @@ TEST(ResolveOverlayAnchorsTest, AddsTheAnchorPagesTopToThePageRelativeY)
 {
     Models::StripOverlay mask = overlay("ovl-1", "file-c", 0.05, 0.025);
     mask.role                 = Models::OverlayRole::Mask;
-    const auto out = Models::resolveOverlayAnchors({mask}, k_layout, k_target);
+    const auto out = Models::resolveOverlayAnchors({mask}, {}, k_layout, k_target);
 
     ASSERT_EQ(out.size(), 1u);
     EXPECT_EQ(out[0].y, 270) << "20px down page C, whose top is at strip-Y 250";
@@ -81,15 +81,33 @@ TEST(ResolveOverlayAnchorsTest, AddsTheAnchorPagesTopToThePageRelativeY)
     censor.role                 = Models::OverlayRole::Censor;
     censor.censor               = Models::CensorEffect::Blur;
     censor.censorSizeFrac       = 0.0125;
-    const auto placed = Models::resolveOverlayAnchors({censor}, k_layout, k_target);
+    const auto placed = Models::resolveOverlayAnchors({censor}, {}, k_layout, k_target);
     ASSERT_EQ(placed.size(), 1u);
     EXPECT_EQ(placed[0].censor, Models::CensorEffect::Blur);
     EXPECT_NEAR(placed[0].censorSize, 10.0, k_sizeTolerance) << "0.0125 of 800 px";
+
+    // Its group is carried, and a muted group mutes it; a group the project does not have is none.
+    const Models::OverlayGroup shown{"grp-1", "Page 1"};
+    const Models::OverlayGroup muted{"grp-2", "Page 2", false};
+    Models::StripOverlay inShown = overlay("ovl-3", "file-a", 0.0, 0.0);
+    inShown.groupUid             = shown.uid;
+    Models::StripOverlay inMuted = inShown;
+    inMuted.groupUid             = muted.uid;
+    Models::StripOverlay inGone  = inShown;
+    inGone.groupUid              = "grp-gone";
+    const auto grouped = Models::resolveOverlayAnchors({inShown, inMuted, inGone}, {shown, muted}, k_layout, k_target);
+    ASSERT_EQ(grouped.size(), 3u);
+    EXPECT_EQ(grouped[0].group, shown.uid);
+    EXPECT_TRUE(grouped[0].enabled);
+    EXPECT_EQ(grouped[1].group, muted.uid);
+    EXPECT_FALSE(grouped[1].enabled) << "its group is muted";
+    EXPECT_TRUE(grouped[2].group.empty()) << "a group the project does not have is no group";
+    EXPECT_TRUE(grouped[2].enabled);
 }
 
 TEST(ResolveOverlayAnchorsTest, LeavesAnUnanchoredOverlayAtItsOwnStripY)
 {
-    const auto out = Models::resolveOverlayAnchors({overlay("ovl-1", "", 0.05, 1.125)},
+    const auto out = Models::resolveOverlayAnchors({overlay("ovl-1", "", 0.05, 1.125)}, {},
                                                    k_layout, k_target);
 
     ASSERT_EQ(out.size(), 1u);
@@ -104,8 +122,8 @@ TEST(ResolveOverlayAnchorsTest, TheSameRecordLandsProportionallyAtEveryTargetWid
     // which could be captured at the wrong moment or lost; a fraction cannot be.
     const auto single = overlay("ovl-1", "file-c", 0.05, 0.025, 0.35);
 
-    const auto narrow = Models::resolveOverlayAnchors({single}, {{"file-c", 250}}, 800);
-    const auto wide   = Models::resolveOverlayAnchors({single}, {{"file-c", 500}}, 1600);
+    const auto narrow = Models::resolveOverlayAnchors({single}, {}, {{"file-c", 250}}, 800);
+    const auto wide   = Models::resolveOverlayAnchors({single}, {}, {{"file-c", 500}}, 1600);
 
     ASSERT_EQ(narrow.size(), 1u);
     ASSERT_EQ(wide.size(), 1u);
@@ -121,7 +139,7 @@ TEST(ResolveOverlayAnchorsTest, TheOffsetScalesButThePageTopDoesNot)
 {
     // The half of the resolve that is easy to get subtly wrong, because the artwork would still be
     // exactly the right size: scaling the *sum* would put this bubble 250px too far down.
-    const auto out = Models::resolveOverlayAnchors({overlay("ovl-1", "file-c", 0.0, 0.025)},
+    const auto out = Models::resolveOverlayAnchors({overlay("ovl-1", "file-c", 0.0, 0.025)}, {},
                                                    {{"file-c", 500}}, 1600);
 
     ASSERT_EQ(out.size(), 1u);
@@ -130,7 +148,7 @@ TEST(ResolveOverlayAnchorsTest, TheOffsetScalesButThePageTopDoesNot)
 
 TEST(ResolveOverlayAnchorsTest, ZeroWidthMeansTheAssetsOwnSize)
 {
-    const auto out = Models::resolveOverlayAnchors({overlay("ovl-1", "file-b", 0.1, 0.1)},
+    const auto out = Models::resolveOverlayAnchors({overlay("ovl-1", "file-b", 0.1, 0.1)}, {},
                                                    k_layout, k_target);
 
     ASSERT_EQ(out.size(), 1u);
@@ -141,7 +159,7 @@ TEST(ResolveOverlayAnchorsTest, DropsAndReportsAnOverlayWhoseAnchorPageIsNotInTh
 {
     std::vector<std::string> orphans;
     const auto out = Models::resolveOverlayAnchors(
-        {overlay("ovl-keep", "file-b", 0.0, 0.0125), overlay("ovl-gone", "file-deleted", 0.0, 0.0125)},
+        {overlay("ovl-keep", "file-b", 0.0, 0.0125), overlay("ovl-gone", "file-deleted", 0.0, 0.0125)}, {},
         k_layout, k_target, &orphans);
 
     ASSERT_EQ(out.size(), 1u) << "an overlay with nothing to sit on must not fall through to strip-Y 10";
@@ -149,7 +167,7 @@ TEST(ResolveOverlayAnchorsTest, DropsAndReportsAnOverlayWhoseAnchorPageIsNotInTh
     EXPECT_EQ(orphans, (std::vector<std::string>{"ovl-gone"}));
 
     // Reporting is optional; dropping is not.
-    EXPECT_EQ(Models::resolveOverlayAnchors({overlay("ovl-gone", "file-deleted", 0.0, 0.0125)}, k_layout, k_target)
+    EXPECT_EQ(Models::resolveOverlayAnchors({overlay("ovl-gone", "file-deleted", 0.0, 0.0125)}, {}, k_layout, k_target)
                   .size(),
               0u);
 }
@@ -276,7 +294,8 @@ struct Chapter {
 std::string render(const TempDir& tmp, const std::string& tag,
                    const std::vector<Models::InputFile>&     inputs,
                    const std::vector<Models::StripOverlay>&  overlays,
-                   std::vector<std::string>*                 warnings = nullptr)
+                   std::vector<std::string>*                 warnings = nullptr,
+                   const std::vector<Models::OverlayGroup>&  groups   = {})
 {
     const std::string outDir = tmp.file(tag);
     fs::create_directories(outDir);
@@ -295,6 +314,7 @@ std::string render(const TempDir& tmp, const std::string& tag,
     request.outputProfile   = output();
     request.outputDirectory = outDir;
     request.stripOverlays   = overlays;
+    request.overlayGroups   = groups;
 
     const auto outcome = ProcessingPipeline::render(request, cancel, cb);
 
@@ -316,6 +336,24 @@ Models::StripOverlay bubble(const std::string& assetPath, const std::string& anc
 }
 
 } // namespace
+
+/// A render reads the groups from its request: an overlay in a muted group is not drawn.
+TEST(OverlayAnchoringTest, ABubbleInAMutedGroupIsNotRendered)
+{
+    TempDir tmp("muted-group");
+    const Chapter     chapter = Chapter::build(tmp, false);
+    Models::StripOverlay on   = bubble(writeSolid(tmp, "bubble.png", 20, 20, k_white), "file-c", 0.2);
+    on.groupUid               = "grp-1";
+    Models::OverlayGroup group{"grp-1", "Page C"};
+
+    const std::string shown = render(tmp, "shown", chapter.inputs, {on}, nullptr, {group});
+    EXPECT_EQ(rgbAt(shown + "/output_003.png", 15, 25), (std::vector<int>{255, 255, 255})) << "its group shown";
+
+    group.enabled           = false;
+    const std::string muted = render(tmp, "muted", chapter.inputs, {on}, nullptr, {group});
+    EXPECT_EQ(rgbAt(muted + "/output_003.png", 15, 25),
+              (std::vector<int>{k_yellow[0], k_yellow[1], k_yellow[2]})) << "its group muted: the page";
+}
 
 /**
  * The point of the whole feature: inserting a page above the anchor page moves the bubble down with its

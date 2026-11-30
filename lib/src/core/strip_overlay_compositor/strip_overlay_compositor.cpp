@@ -178,12 +178,15 @@ PixelBuffer loadAtWidth(const std::string& assetPath, int width, bool coverage)
 }
 
 /**
- * \brief Cuts @p mask out of every overlay in @p below that its box meets: each keeps its alpha times one less the
- *        mask's (`DEST_OUT`). One it cannot be cut out of is left whole and logged, as a broken overlay is skipped.
+ * \brief Cuts @p mask out of every overlay in @p below that its box meets and its group reaches (a mask in a group,
+ *        only that group's): each keeps its alpha times one less the mask's (`DEST_OUT`). One it cannot be cut out
+ *        of is left whole and logged, as a broken overlay is skipped.
  */
 void cutBelow(std::vector<LoadedOverlay>& below, const LoadedOverlay& mask, const std::string& uid)
 {
     for (LoadedOverlay& ov : below) {
+        if (!mask.group.empty() && ov.group != mask.group)
+            continue;
         if (mask.x >= ov.x + ov.w || mask.x + mask.w <= ov.x || mask.y >= ov.y + ov.h || mask.y + mask.h <= ov.y)
             continue;
         VipsImage* layer = laidIn(mask.bitmap.vipsImage(), mask.x - ov.x, mask.y - ov.y, ov.w, ov.h);
@@ -482,6 +485,7 @@ std::vector<LoadedOverlay> StripOverlayCompositor::rasterizeOverlays(
         lo.x = ov.x;
         lo.y = ov.y;
         lo.blend = ov.blend;
+        lo.group = ov.group;
         if (mask) {   // cuts what is below it, and is not drawn itself
             cutBelow(out, lo, ov.uid);
             PLATEMAKER_LOG(Log::StripOverlayCompositor, "applied mask '" + ov.uid + "'");
