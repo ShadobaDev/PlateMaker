@@ -449,6 +449,36 @@ TEST(StripOverlayCompositorTest, OpaqueRasterOverlayGainsAnAlphaBand)
     EXPECT_EQ(buf.vipsImage()->Bands, 4) << "an opaque overlay must be promoted to RGBA";
 }
 
+TEST(StripOverlayCompositorTest, RasterScaleOffOneByRoundingNoiseIsNotResampled)
+{
+    // A scale worked out by a consumer (a width over a natural width, through fractions) can miss 1.0 in its last
+    // bits; resampled, a raster's pixels change though its size does not. A checkerboard shows any resampling.
+    constexpr int    k_side          = 16;
+    constexpr double k_roundingNoise = 1e-12;
+    std::vector<std::uint8_t> px(static_cast<std::size_t>(k_side) * k_side * 4);
+    for (int y = 0; y < k_side; ++y)
+        for (int x = 0; x < k_side; ++x) {
+            const std::uint8_t v = (x + y) % 2 == 0 ? 0 : 255;
+            const std::size_t  i = (static_cast<std::size_t>(y) * k_side + x) * 4;
+            px[i] = px[i + 1] = px[i + 2] = v;
+            px[i + 3] = 255;
+        }
+    VipsImage* raw = vips_image_new_from_memory_copy(px.data(), px.size(), k_side, k_side, 4, VIPS_FORMAT_UCHAR);
+    ASSERT_NE(raw, nullptr) << vips_error_buffer();
+    VipsImage* typed = nullptr;
+    ASSERT_EQ(vips_copy(raw, &typed, "interpretation", VIPS_INTERPRETATION_sRGB, nullptr), 0) << vips_error_buffer();
+    g_object_unref(raw);
+    const TempPng png(PixelBuffer{typed}, "checker");
+    StripOverlayCompositor comp;
+
+    const OverlayRaster one   = comp.rasterizeOverlayRgba(png.path(), 1.0);
+    const OverlayRaster noisy = comp.rasterizeOverlayRgba(png.path(), 1.0 + k_roundingNoise);
+    ASSERT_TRUE(one.isValid());
+    ASSERT_TRUE(noisy.isValid());
+    EXPECT_EQ(noisy.rgba, one.rgba) << "the same pixels, not resampled";
+    EXPECT_EQ(comp.rasterizeOverlayRgba(png.path(), 2.0).width, 2 * k_side) << "a real scale still resizes";
+}
+
 TEST(StripOverlayCompositorTest, SixteenBitOverlayIsFlattenedToEightBitRgba)
 {
     // A 16-bit asset must come back as 8-bit RGBA bytes, its values scaled rather than clipped: 16-bit

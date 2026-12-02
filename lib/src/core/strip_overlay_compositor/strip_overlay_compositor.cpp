@@ -82,6 +82,13 @@ void ensureVips()
     // GCOVR_EXCL_STOP
 }
 
+/**
+ * \brief How far a raster's scale may miss 1.0 and still load untouched. A scale a consumer works out (a width over a
+ *        natural width, through fractions) can miss it in its last bits, and resampling then changes pixels though
+ *        not the size; a billionth is a pixel's drift only past a billion pixels wide.
+ */
+constexpr double k_unitScaleTolerance = 1e-9;
+
 //! Shows what a mask's SVG covers (Models::k_maskCoverageClass): a rule beats the attribute that hides it.
 const std::string k_coverageStylesheet = std::string(".") + Models::k_maskCoverageClass + " { opacity: 1 }";
 
@@ -119,7 +126,7 @@ PixelBuffer load(const std::string& assetPath, double scale, bool coverage)
     if (!img)
         return {};
 
-    if (!vector && scale != 1.0) {
+    if (!vector && std::abs(scale - 1.0) > k_unitScaleTolerance) {
         VipsImage* resized = nullptr;
         const int rc = vips_resize(img, &resized, scale, nullptr);
         g_object_unref(img);
