@@ -54,6 +54,8 @@
 - **Rasterising an overlay no longer crashes when it is the first image work a program does.**
   `StripOverlayCompositor::rasterizeOverlay()`, `rasterizeOverlayRgba()` and `rasterizeOverlays()` now start
   libvips themselves, as the colour corrector's RGBA preview already did.
+- **A raster overlay at its own size is drawn pixel for pixel.** A scale that missed 1.0 only by rounding (a width
+  over a natural width, worked out through fractions) resampled it, softening its pixels though not its size.
 
 ## [0.6.0] — 06.11.2026
 
