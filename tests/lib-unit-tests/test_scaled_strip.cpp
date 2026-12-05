@@ -567,6 +567,24 @@ TEST(ScaledStripTest, SliceAllLeavesUniformRgbStripThreeBand)
     EXPECT_EQ(seen, 2);
 }
 
+TEST(ScaledStripTest, ASpanIsTheRowsASliceThereWouldHold)
+{
+    // Across the two pages, in the slices' band layout; rows outside the strip are refused.
+    ScaledStrip strip;
+    appendRgbSource(strip, 800, 100, 3, "rgb.jpg", VIPS_INTERPRETATION_RGB);
+    appendRgbSource(strip, 800, 100, 4, "rgba.png");
+
+    const PixelBuffer span = strip.span(50, 100);
+    ASSERT_TRUE(span.isValid());
+    EXPECT_EQ(span.width(), 800);
+    EXPECT_EQ(span.height(), 100);
+    EXPECT_EQ(vips_image_get_bands(span.vipsImage()), 4) << "promoted to RGBA, as a slice there would be";
+
+    EXPECT_THROW((void)strip.span(-1, 10), std::invalid_argument);
+    EXPECT_THROW((void)strip.span(0, 0), std::invalid_argument);
+    EXPECT_THROW((void)strip.span(150, 51), std::invalid_argument);
+}
+
 TEST(ScaledStripTest, MixedBandStripStillReleasesSourcesTheCursorHasPassed)
 {
     // The band-count path must not break the memory contract. normalizeBandCounts() only reads

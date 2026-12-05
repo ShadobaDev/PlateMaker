@@ -16,3 +16,4 @@ graphify-out
 
 # Temporary files for editors
 temp
+*.log

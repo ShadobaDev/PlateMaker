@@ -28,6 +28,7 @@
 
 #include <vips/vips.h>
 
+#include <fstream>
 #include <functional>
 #include <string>
 #include <utility>
@@ -242,6 +243,83 @@ TEST_F(LibvipsFailureTest, AnOverlayThatCannotBeMadeRgbaIsNoOverlay)
         EXPECT_FALSE(compositor.rasterizeOverlay(file).isValid());
         EXPECT_EQ(Fault::liveObjects(), before);
         vips_error_clear();
+    }
+}
+
+TEST_F(LibvipsFailureTest, AMaskThatCannotBeCutOutLeavesTheOverlayWholeAndLeaksNothing)
+{
+    const Fault::Scratch scratch;
+    VipsImage* const     layer = Fault::blackImage(4, 4, 4);
+    const std::string    file  = Fault::save(layer, scratch.file("layer.png"));
+    g_object_unref(layer);
+    std::vector<Models::PlacedOverlay> defs(2);
+    defs[0].uid       = "below";
+    defs[0].assetPath = file;
+    defs[1].uid       = "mask";
+    defs[1].assetPath = file;
+    defs[1].role      = Models::OverlayRole::Mask;
+    const Core::StripOverlayCompositor compositor;
+
+    for (const char* function : {"vips_embed", "vips_composite2"}) {
+        SCOPED_TRACE(function);
+        const int before = Fault::liveObjects();
+        Fault::failCall(function);
+        EXPECT_EQ(compositor.rasterizeOverlays(defs).size(), 1u) << "the overlay below, kept as it was loaded";
+        EXPECT_EQ(Fault::liveObjects(), before);
+    }
+}
+
+TEST_F(LibvipsFailureTest, ACensorWhosePatchCannotBeMadeIsSkippedAndLeaksNothing)
+{
+    // Every call of these the render makes, failing in turn: a grey strip, so it is folded into sRGB and gains an
+    // alpha band, and an overlay below the censor, composited onto its patch.
+    const Fault::Scratch scratch;
+    VipsImage* const     layer = Fault::blackImage(4, 4, 4);
+    const std::string    below = Fault::save(layer, scratch.file("below.png"));
+    g_object_unref(layer);
+    const std::string cover = scratch.file("censor.svg");
+    {
+        std::ofstream svg(cover, std::ios::binary);
+        svg << "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\"><g class=\""
+            << Models::k_maskCoverageClass << "\" opacity=\"0\"><rect width=\"8\" height=\"8\"/></g></svg>";
+    }
+    Core::ScaledStrip strip;
+    strip.append(Core::ScaledImage{Core::PixelBuffer{Fault::blackImage(8, 8, 1, VIPS_INTERPRETATION_B_W)}, "grey"});
+    std::vector<Models::PlacedOverlay> defs(2);
+    defs[0].uid        = "below";
+    defs[0].assetPath  = below;
+    defs[1].uid        = "censor";
+    defs[1].assetPath  = cover;
+    defs[1].role       = Models::OverlayRole::Censor;
+    defs[1].censorSize = 2.0;
+    const Core::StripOverlayCompositor compositor;
+
+    for (const Models::CensorEffect effect : {Models::CensorEffect::Pixelate, Models::CensorEffect::Blur}) {
+        defs[1].censor = effect;
+        for (const char* function : {"vips_extract_area", "vips_colourspace", "vips_addalpha", "vips_embed",
+                                     "vips_composite2", "vips_shrink", "vips_zoom", "vips_gaussblur"}) {
+            const int first = Fault::calls(function);
+            ASSERT_EQ(compositor.rasterizeOverlays(defs, &strip).size(), 2u) << "the whole run, its calls counted";
+            const int made = Fault::calls(function) - first;
+            for (int n = 1; n <= made; ++n) {
+                SCOPED_TRACE(std::string(function) + " call " + std::to_string(n));
+                const int before = Fault::liveObjects();
+                Fault::failCall(function, n);
+                EXPECT_LT(compositor.rasterizeOverlays(defs, &strip).size(), 2u) << "what failed is skipped";
+                EXPECT_EQ(Fault::liveObjects(), before);
+                vips_error_clear();
+            }
+        }
+    }
+
+    // The consumer's form: the bytes cannot be wrapped, or the effect fails.
+    const Core::OverlayRaster raster{4, 4, std::vector<unsigned char>(4 * 4 * 4, 0)};
+    for (const char* function : {"vips_image_new_from_memory_copy", "vips_shrink"}) {
+        SCOPED_TRACE(function);
+        const int before = Fault::liveObjects();
+        Fault::failCall(function);
+        EXPECT_FALSE(compositor.obscureRgba(raster, Models::CensorEffect::Pixelate, 2.0, 0, 0).isValid());
+        EXPECT_EQ(Fault::liveObjects(), before);
     }
 }
 

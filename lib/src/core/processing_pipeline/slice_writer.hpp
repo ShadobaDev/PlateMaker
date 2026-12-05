@@ -70,11 +70,13 @@ public:
      * \param request           The render request. Must outlive this writer.
      * \param pageTopByInputUid Strip layout from \c StripBuilder::pageTopByInputUid().
      * \param expectedTotal     Slice count from \c expectedSliceCount(), before the filter.
+     * \param strip             The strip, not sliced yet: a censor's patch reads it.
      * \param callbacks         Progress/log/slice sinks; any field may be null.
      */
     SliceWriter(const RenderRequest&                        request,
                 const std::unordered_map<std::string, int>& pageTopByInputUid,
                 int                                         expectedTotal,
+                ScaledStrip&                                strip,
                 const ProcessingCallbacks&                  callbacks);
 
     /**

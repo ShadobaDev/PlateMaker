@@ -70,6 +70,17 @@ NLOHMANN_JSON_SERIALIZE_ENUM(BlendMode, {
     {BlendMode::Lighten,  "Lighten"}
 })
 
+NLOHMANN_JSON_SERIALIZE_ENUM(OverlayRole, {
+    {OverlayRole::Overlay, "Overlay"},
+    {OverlayRole::Mask,    "Mask"},
+    {OverlayRole::Censor,  "Censor"}
+})
+
+NLOHMANN_JSON_SERIALIZE_ENUM(CensorEffect, {
+    {CensorEffect::Pixelate, "Pixelate"},
+    {CensorEffect::Blur,     "Blur"}
+})
+
 NLOHMANN_JSON_SERIALIZE_ENUM(FileStatus, {
     {FileStatus::Pending,        "Pending"},
     {FileStatus::Processed,      "Processed"},
@@ -124,6 +135,8 @@ void from_json(const nlohmann::json& j, ColourCorrection& v);
 
 void to_json(nlohmann::json& j, const StripOverlay& v);
 void from_json(const nlohmann::json& j, StripOverlay& v);
+void to_json(nlohmann::json& j, const OverlayGroup& v);
+void from_json(const nlohmann::json& j, OverlayGroup& v);
 
 void to_json(nlohmann::json& j, const InputFile& v);
 void from_json(const nlohmann::json& j, InputFile& v);

@@ -15,6 +15,7 @@
 #include <gtest/gtest.h>
 
 #include <platemaker/core/pixel_buffer/pixel_buffer.hpp>
+#include <platemaker/core/scaled_strip/scaled_strip.hpp>
 #include <platemaker/core/strip_overlay_compositor/strip_overlay_compositor.hpp>
 
 #include <vips/vips.h>
@@ -448,6 +449,36 @@ TEST(StripOverlayCompositorTest, OpaqueRasterOverlayGainsAnAlphaBand)
     EXPECT_EQ(buf.vipsImage()->Bands, 4) << "an opaque overlay must be promoted to RGBA";
 }
 
+TEST(StripOverlayCompositorTest, RasterScaleOffOneByRoundingNoiseIsNotResampled)
+{
+    // A scale worked out by a consumer (a width over a natural width, through fractions) can miss 1.0 in its last
+    // bits; resampled, a raster's pixels change though its size does not. A checkerboard shows any resampling.
+    constexpr int    k_side          = 16;
+    constexpr double k_roundingNoise = 1e-12;
+    std::vector<std::uint8_t> px(static_cast<std::size_t>(k_side) * k_side * 4);
+    for (int y = 0; y < k_side; ++y)
+        for (int x = 0; x < k_side; ++x) {
+            const std::uint8_t v = (x + y) % 2 == 0 ? 0 : 255;
+            const std::size_t  i = (static_cast<std::size_t>(y) * k_side + x) * 4;
+            px[i] = px[i + 1] = px[i + 2] = v;
+            px[i + 3] = 255;
+        }
+    VipsImage* raw = vips_image_new_from_memory_copy(px.data(), px.size(), k_side, k_side, 4, VIPS_FORMAT_UCHAR);
+    ASSERT_NE(raw, nullptr) << vips_error_buffer();
+    VipsImage* typed = nullptr;
+    ASSERT_EQ(vips_copy(raw, &typed, "interpretation", VIPS_INTERPRETATION_sRGB, nullptr), 0) << vips_error_buffer();
+    g_object_unref(raw);
+    const TempPng png(PixelBuffer{typed}, "checker");
+    StripOverlayCompositor comp;
+
+    const OverlayRaster one   = comp.rasterizeOverlayRgba(png.path(), 1.0);
+    const OverlayRaster noisy = comp.rasterizeOverlayRgba(png.path(), 1.0 + k_roundingNoise);
+    ASSERT_TRUE(one.isValid());
+    ASSERT_TRUE(noisy.isValid());
+    EXPECT_EQ(noisy.rgba, one.rgba) << "the same pixels, not resampled";
+    EXPECT_EQ(comp.rasterizeOverlayRgba(png.path(), 2.0).width, 2 * k_side) << "a real scale still resizes";
+}
+
 TEST(StripOverlayCompositorTest, SixteenBitOverlayIsFlattenedToEightBitRgba)
 {
     // A 16-bit asset must come back as 8-bit RGBA bytes, its values scaled rather than clipped: 16-bit
@@ -654,6 +685,356 @@ TEST(StripOverlayCompositorTest, RasterizeOverlaysSkipsUnusableEntriesAndKeepsOr
     EXPECT_EQ(loaded[1].y, 9);
     EXPECT_EQ(loaded[1].w, 20);
     EXPECT_EQ(loaded[1].h, 20);
+}
+
+// ---------------------------------------------------------------------------
+// Masks
+// ---------------------------------------------------------------------------
+
+namespace {
+
+/// A \p w × \p h box filled black: an overlay opaque all over.
+std::string squareSvg(int w, int h)
+{
+    const std::string sw = std::to_string(w);
+    const std::string sh = std::to_string(h);
+    return "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + sw + "\" height=\"" + sh + "\"><rect width=\"" + sw
+         + "\" height=\"" + sh + "\" fill=\"#000000\"/></svg>";
+}
+
+/// A mask covering its \p w × \p h box by \p cover (0 to 1), drawn hidden under the coverage class, as a consumer
+/// writes one so that only a library that knows masks sees it.
+std::string maskSvg(int w, int h, double cover)
+{
+    const std::string sw = std::to_string(w);
+    const std::string sh = std::to_string(h);
+    return "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + sw + "\" height=\"" + sh + "\"><g class=\""
+         + Models::k_maskCoverageClass + "\" opacity=\"0\"><rect width=\"" + sw + "\" height=\"" + sh
+         + "\" fill=\"#000000\" fill-opacity=\"" + std::to_string(cover) + "\"/></g></svg>";
+}
+
+/// The alpha of \p ov at (\p x, \p y) of its own bitmap.
+double alphaAt(const LoadedOverlay& ov, int x, int y)
+{
+    return pixel(ov.bitmap, x, y).back();
+}
+
+} // namespace
+
+TEST(StripOverlayCompositorTest, AMaskHidesTheOverlaysBelowItWhereItCovers)
+{
+    const TempSvg square(squareSvg(20, 20), "below");
+    const TempSvg mask(maskSvg(10, 20, 1.0), "mask");
+    const TempSvg half(maskSvg(10, 20, 0.5), "halfmask");
+    StripOverlayCompositor comp;
+
+    // Drawn as an ordinary overlay, the mask's asset is transparent: what does not know masks shows nothing.
+    const PixelBuffer plain = comp.rasterizeOverlay(mask.path(), 1.0);
+    ASSERT_TRUE(plain.isValid()) << vips_error_buffer();
+    EXPECT_NEAR(pixel(plain, 5, 10).back(), 0.0, 1.0);
+
+    // Below it, the mask over columns 5 to 14, above it.
+    std::vector<Models::PlacedOverlay> defs(3);
+    defs[0].uid = "below"; defs[0].assetPath = square.path();
+    defs[1].uid = "mask";  defs[1].assetPath = mask.path(); defs[1].x = 5; defs[1].role = Models::OverlayRole::Mask;
+    defs[2].uid = "above"; defs[2].assetPath = square.path();
+
+    const auto loaded = comp.rasterizeOverlays(defs);
+    ASSERT_EQ(loaded.size(), 2u) << "a mask is not drawn itself";
+    EXPECT_NEAR(alphaAt(loaded[0], 2, 10), 255.0, 1.0) << "below it, left of it: whole";
+    EXPECT_NEAR(alphaAt(loaded[0], 8, 10), 0.0, 1.0) << "below it, under it: hidden";
+    EXPECT_NEAR(alphaAt(loaded[0], 17, 10), 255.0, 1.0) << "below it, right of it: whole";
+    EXPECT_NEAR(alphaAt(loaded[1], 8, 10), 255.0, 1.0) << "above it: whole";
+
+    // On a slice, the page shows through where the mask cut the overlay.
+    const auto        cut   = comp.rasterizeOverlays({defs[0], defs[1]});   // the overlay below, cut
+    const PixelBuffer slice = comp.composite(makeSolid(20, 20, {255, 255, 255}), 0, cut);
+    EXPECT_NEAR(pixel(slice, 8, 10)[0], 255.0, 1.0) << "the page shows where the mask hides the overlay";
+    EXPECT_NEAR(pixel(slice, 2, 10)[0], 0.0, 1.0) << "the overlay elsewhere";
+
+    // Partly covering hides partly: half the alpha is left.
+    constexpr double k_halfAlpha = 255.0 / 2.0;
+    constexpr double k_rounding  = 2.0;   // the coverage and the cut each round to a whole step of 255
+    defs[1].assetPath = half.path();
+    EXPECT_NEAR(alphaAt(comp.rasterizeOverlays(defs)[0], 8, 10), k_halfAlpha, k_rounding);
+
+    // A mask turned off, or one whose box the overlay's does not meet, hides nothing.
+    defs[1].assetPath = mask.path();
+    defs[1].enabled   = false;
+    EXPECT_NEAR(alphaAt(comp.rasterizeOverlays(defs)[0], 8, 10), 255.0, 1.0);
+    defs[1].enabled = true;
+    defs[1].x       = 100;
+    EXPECT_NEAR(alphaAt(comp.rasterizeOverlays(defs)[0], 8, 10), 255.0, 1.0);
+
+    // A mask in a group cuts only its group's overlays; one in no group cuts those in groups too.
+    defs[1].x     = 5;
+    defs[1].group = "grp-1";
+    EXPECT_NEAR(alphaAt(comp.rasterizeOverlays(defs)[0], 8, 10), 255.0, 1.0) << "below it, in no group: whole";
+    defs[0].group = "grp-2";
+    EXPECT_NEAR(alphaAt(comp.rasterizeOverlays(defs)[0], 8, 10), 255.0, 1.0) << "below it, in another group: whole";
+    defs[0].group = "grp-1";
+    EXPECT_NEAR(alphaAt(comp.rasterizeOverlays(defs)[0], 8, 10), 0.0, 1.0) << "below it, in its group: hidden";
+    defs[1].group.clear();
+    EXPECT_NEAR(alphaAt(comp.rasterizeOverlays(defs)[0], 8, 10), 0.0, 1.0) << "a mask in no group reaches into one";
+}
+
+// ---------------------------------------------------------------------------
+// Censors
+// ---------------------------------------------------------------------------
+
+namespace {
+
+constexpr int    k_pageW     = 20;    //!< The censor tests' pages: this wide,
+constexpr int    k_pageH     = 20;    //!< this tall, two of them one above the other,
+constexpr int    k_edgeX     = 6;     //!< white left of this column and black from it.
+constexpr double k_white     = 255.0;
+constexpr double k_meanRound = 1.0;   //!< A block's mean, or a cut alpha, rounds to a whole step of 255.
+
+/// A page white left of k_edgeX and black from it, as sRGB.
+PixelBuffer edgePage()
+{
+    std::vector<std::uint8_t> px(static_cast<std::size_t>(k_pageW) * k_pageH * 3, 0);
+    for (int y = 0; y < k_pageH; ++y)
+        for (int x = 0; x < k_edgeX; ++x)
+            for (int b = 0; b < 3; ++b)
+                px[(static_cast<std::size_t>(y) * k_pageW + x) * 3 + b] = 255;
+    VipsImage* raw  = vips_image_new_from_memory_copy(px.data(), px.size(), k_pageW, k_pageH, 3, VIPS_FORMAT_UCHAR);
+    VipsImage* srgb = nullptr;
+    EXPECT_EQ(vips_copy(raw, &srgb, "interpretation", VIPS_INTERPRETATION_sRGB, nullptr), 0) << vips_error_buffer();
+    g_object_unref(raw);
+    return PixelBuffer{srgb};
+}
+
+/// Two edge pages, one above the other.
+ScaledStrip edgeStrip()
+{
+    ScaledStrip strip;
+    strip.append(ScaledImage{edgePage(), "a.png"});
+    strip.append(ScaledImage{edgePage(), "b.png"});
+    return strip;
+}
+
+/// A \p w × \p h box filled with \p fill: an ordinary overlay.
+std::string boxSvg(int w, int h, const std::string& fill)
+{
+    const std::string sw = std::to_string(w);
+    const std::string sh = std::to_string(h);
+    return "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + sw + "\" height=\"" + sh + "\"><rect width=\"" + sw
+         + "\" height=\"" + sh + "\" fill=\"" + fill + "\"/></svg>";
+}
+
+/// A censor at strip (\p x, \p y) whose asset is \p path, obscuring by \p effect at \p size pixels.
+Models::PlacedOverlay censorAt(const std::string& path, int x, int y, Models::CensorEffect effect, double size)
+{
+    Models::PlacedOverlay c;
+    c.uid        = "censor";
+    c.assetPath  = path;
+    c.x          = x;
+    c.y          = y;
+    c.role       = Models::OverlayRole::Censor;
+    c.censor     = effect;
+    c.censorSize = size;
+    return c;
+}
+
+/// An ordinary overlay at strip (\p x, \p y) whose asset is \p path.
+Models::PlacedOverlay overlayAt(const std::string& path, int x, int y, const char* uid)
+{
+    Models::PlacedOverlay o;
+    o.uid       = uid;
+    o.assetPath = path;
+    o.x         = x;
+    o.y         = y;
+    return o;
+}
+
+/// The bands of \p ov at strip (\p x, \p y).
+std::vector<double> stripPixel(const LoadedOverlay& ov, int x, int y)
+{
+    return pixel(ov.bitmap, x - ov.x, y - ov.y);
+}
+
+/// \p n pixels of one row, white then black from column \p whiteUpTo, opaque, as RGBA bytes.
+OverlayRaster rowOf(int n, int whiteUpTo)
+{
+    OverlayRaster row;
+    row.width  = n;
+    row.height = 1;
+    for (int x = 0; x < n; ++x) {
+        const unsigned char v = x < whiteUpTo ? 255 : 0;
+        row.rgba.insert(row.rgba.end(), {v, v, v, 255});
+    }
+    return row;
+}
+
+} // namespace
+
+TEST(StripOverlayCompositorTest, ACensorPixelatesWhatIsBelowItOnTheStripsGrid)
+{
+    constexpr int          k_block = 4;
+    const TempSvg          cover(maskSvg(10, 30, 1.0), "censor");
+    ScaledStrip            strip = edgeStrip();
+    StripOverlayCompositor comp;
+
+    // Over columns 6 to 15 and rows 5 to 34: across both pages.
+    const auto loaded =
+        comp.rasterizeOverlays({censorAt(cover.path(), 6, 5, Models::CensorEffect::Pixelate, k_block)}, &strip);
+    ASSERT_EQ(loaded.size(), 1u) << "drawn as its patch";
+    EXPECT_EQ(loaded[0].x, 6);
+    EXPECT_EQ(loaded[0].w, 10);
+    EXPECT_EQ(loaded[0].h, 30);
+    // Strip columns 4 to 7 are one block, read from the strip: two white, two black. On the box's own grid (6 to 9),
+    // or read from the box alone, it would be all black.
+    EXPECT_NEAR(stripPixel(loaded[0], 6, 10)[0], k_white / 2.0, k_meanRound);
+    EXPECT_NEAR(stripPixel(loaded[0], 7, 10)[0], k_white / 2.0, k_meanRound);
+    EXPECT_NEAR(stripPixel(loaded[0], 12, 10)[0], 0.0, k_meanRound) << "a block all black";
+    EXPECT_NEAR(stripPixel(loaded[0], 6, 30)[0], k_white / 2.0, k_meanRound) << "on the second page as on the first";
+    EXPECT_NEAR(stripPixel(loaded[0], 6, 10).back(), k_white, k_meanRound) << "where it covers, wholly";
+
+    // On a slice cut across it, the patch lands as any overlay does.
+    const PixelBuffer slice = comp.composite(makeSolid(k_pageW, k_pageH, {9, 9, 9}), k_pageH, loaded);
+    EXPECT_NEAR(pixel(slice, 6, 5)[0], k_white / 2.0, k_meanRound) << "strip row 25, on the second slice";
+    EXPECT_NEAR(pixel(slice, 2, 5)[0], 9.0, k_meanRound) << "beside it, the slice as it was";
+}
+
+TEST(StripOverlayCompositorTest, ACensorObscuresTheOverlaysBelowItAndNotThoseAbove)
+{
+    constexpr int          k_block = 4;
+    const TempSvg          cover(maskSvg(8, 8, 1.0), "censor");
+    const TempSvg          half(maskSvg(8, 8, 0.5), "halfcensor");
+    const TempSvg          mask(maskSvg(8, 8, 1.0), "mask");
+    const TempSvg          redBox(boxSvg(8, 8, "#ff0000"), "red");
+    const TempSvg          greenBox(boxSvg(8, 8, "#00ff00"), "green");
+    ScaledStrip            strip = edgeStrip();
+    StripOverlayCompositor comp;
+
+    // On the black of the pages: red below it, green above it, all at the same place.
+    std::vector<Models::PlacedOverlay> defs = {overlayAt(redBox.path(), 12, 4, "below"),
+                                               censorAt(cover.path(), 12, 4, Models::CensorEffect::Pixelate, k_block),
+                                               overlayAt(greenBox.path(), 12, 4, "above")};
+    const auto loaded = comp.rasterizeOverlays(defs, &strip);
+    ASSERT_EQ(loaded.size(), 3u) << "in composite order: below, the patch, above";
+    const std::vector<double> patch = stripPixel(loaded[1], 13, 5);
+    EXPECT_NEAR(patch[0], k_white, k_meanRound) << "what is below it, the red, obscured";
+    EXPECT_NEAR(patch[1], 0.0, k_meanRound) << "not the green above it";
+    EXPECT_NEAR(stripPixel(loaded[2], 13, 5)[1], k_white, k_meanRound) << "the green above it, whole";
+
+    // Covering partly, the patch is partly there.
+    defs[1].assetPath = half.path();
+    EXPECT_NEAR(stripPixel(comp.rasterizeOverlays(defs, &strip)[1], 13, 5).back(), k_white / 2.0, 2 * k_meanRound);
+
+    // A mask above it cuts it as any overlay: what is below it shows there as it is.
+    defs[1].assetPath         = cover.path();
+    Models::PlacedOverlay cut = overlayAt(mask.path(), 12, 4, "mask");
+    cut.role                  = Models::OverlayRole::Mask;
+    defs.insert(defs.begin() + 2, cut);
+    const auto masked = comp.rasterizeOverlays(defs, &strip);
+    ASSERT_EQ(masked.size(), 3u);
+    EXPECT_NEAR(stripPixel(masked[1], 13, 5).back(), 0.0, k_meanRound);
+
+    // A mask in a group cuts it only when it is in that group; in a group, it still obscures what is in none.
+    defs[2].group = "grp-1";
+    EXPECT_NEAR(stripPixel(comp.rasterizeOverlays(defs, &strip)[1], 13, 5).back(), k_white, k_meanRound)
+        << "a mask of a group it is not in";
+    defs[1].group = "grp-1";
+    EXPECT_NEAR(stripPixel(comp.rasterizeOverlays(defs, &strip)[1], 13, 5).back(), 0.0, k_meanRound)
+        << "a mask of its own group";
+    defs[2].enabled = false;
+    EXPECT_NEAR(stripPixel(comp.rasterizeOverlays(defs, &strip)[1], 13, 5)[0], k_white, k_meanRound)
+        << "the red below it, in no group, obscured";
+}
+
+TEST(StripOverlayCompositorTest, ACensorBlursAndRepeatsTheStripsEdges)
+{
+    constexpr double       k_sigma     = 2.0;
+    constexpr double       k_blurRound = 3.0;   // libvips' Gaussian is an integer mask: its sums round
+    const TempSvg          cover(maskSvg(k_pageW, 2 * k_pageH, 1.0), "censor");
+    ScaledStrip            strip = edgeStrip();
+    StripOverlayCompositor comp;
+
+    const auto loaded =
+        comp.rasterizeOverlays({censorAt(cover.path(), 0, 0, Models::CensorEffect::Blur, k_sigma)}, &strip);
+    ASSERT_EQ(loaded.size(), 1u);
+    // Across the edge between white and black, the two sides blurred towards each other, as a step is.
+    const double left  = stripPixel(loaded[0], k_edgeX - 1, 10)[0];
+    const double right = stripPixel(loaded[0], k_edgeX, 10)[0];
+    EXPECT_GT(left, right);
+    EXPECT_LT(left, k_white - k_blurRound);
+    EXPECT_GT(right, k_blurRound);
+    EXPECT_NEAR(left + right, k_white, k_blurRound);
+    EXPECT_NEAR(stripPixel(loaded[0], 15, 20)[0], 0.0, k_blurRound) << "far from the edge, black";
+    // At the strip's corners its edge pixels are repeated, not black: the white corners stay white.
+    EXPECT_NEAR(stripPixel(loaded[0], 0, 0)[0], k_white, k_blurRound);
+    EXPECT_NEAR(stripPixel(loaded[0], 0, 2 * k_pageH - 1)[0], k_white, k_blurRound);
+
+    // A censor starting on the black reads the white beside it, off its box, as the one over the whole strip did; a
+    // red overlay below it, too far down for its reach, is not read.
+    const TempSvg narrow(maskSvg(4, 4, 1.0), "narrow");
+    const TempSvg redBox(boxSvg(8, 8, "#ff0000"), "red");
+    const std::vector<Models::PlacedOverlay> apart = {
+        overlayAt(redBox.path(), 0, 30, "apart"),
+        censorAt(narrow.path(), k_edgeX, 8, Models::CensorEffect::Blur, k_sigma)};
+    const auto beside = comp.rasterizeOverlays(apart, &strip);
+    ASSERT_EQ(beside.size(), 2u);
+    EXPECT_NEAR(stripPixel(beside[1], k_edgeX, 10)[0], right, k_blurRound);
+    EXPECT_NEAR(stripPixel(beside[1], k_edgeX, 10)[1], right, k_blurRound) << "grey as the page, no red in it";
+}
+
+TEST(StripOverlayCompositorTest, ACensorWithNothingToObscureIsSkipped)
+{
+    constexpr int          k_block = 4;
+    const TempSvg          cover(maskSvg(8, 8, 1.0), "censor");
+    ScaledStrip            strip = edgeStrip();
+    StripOverlayCompositor comp;
+    Models::PlacedOverlay  censor = censorAt(cover.path(), 0, 0, Models::CensorEffect::Pixelate, k_block);
+
+    EXPECT_TRUE(comp.rasterizeOverlays({censor}).empty()) << "no strip to read";
+    censor.censorSize = 0.5;
+    EXPECT_TRUE(comp.rasterizeOverlays({censor}, &strip).empty()) << "under a pixel";
+    censor.censorSize = k_block;
+    censor.enabled    = false;
+    EXPECT_TRUE(comp.rasterizeOverlays({censor}, &strip).empty()) << "turned off";
+    censor.enabled = true;
+    censor.x       = 100;
+    EXPECT_TRUE(comp.rasterizeOverlays({censor}, &strip).empty()) << "off the strip";
+
+    // A grey strip is read as sRGB, as a slice there is composited.
+    ScaledStrip grey;
+    VipsImage*  black = nullptr;
+    ASSERT_EQ(vips_black(&black, k_pageW, k_pageH, nullptr), 0) << vips_error_buffer();
+    grey.append(ScaledImage{PixelBuffer{black}, "grey.png"});
+    censor.x          = 0;
+    const auto loaded = comp.rasterizeOverlays({censor}, &grey);
+    ASSERT_EQ(loaded.size(), 1u);
+    EXPECT_EQ(vips_image_get_bands(loaded[0].bitmap.vipsImage()), 4);
+}
+
+TEST(StripOverlayCompositorTest, ObscuringBytesIsTheRendersEffect)
+{
+    constexpr int          k_block = 4;
+    StripOverlayCompositor comp;
+    const OverlayRaster    row = rowOf(8, 4);   // lying from strip column 1
+
+    const OverlayRaster out = comp.obscureRgba(row, Models::CensorEffect::Pixelate, k_block, 1, 0);
+    ASSERT_TRUE(out.isValid());
+    ASSERT_EQ(out.rgba.size(), row.rgba.size());
+    // Strip block 0 to 3 holds its first three pixels and its first again, past its edge; block 4 to 7 one white
+    // and three black; block 8 to 11 its last and that again.
+    EXPECT_NEAR(out.rgba[0], k_white, k_meanRound);
+    EXPECT_NEAR(out.rgba[3 * 4], k_white / 4.0, k_meanRound);
+    EXPECT_NEAR(out.rgba[6 * 4], k_white / 4.0, k_meanRound);
+    EXPECT_NEAR(out.rgba[7 * 4], 0.0, k_meanRound);
+
+    const OverlayRaster blurred = comp.obscureRgba(row, Models::CensorEffect::Blur, 1.0, 0, 0);
+    ASSERT_TRUE(blurred.isValid());
+    EXPECT_LT(blurred.rgba[3 * 4], 255) << "the white beside the black, blurred";
+    EXPECT_NEAR(blurred.rgba[0], k_white, k_meanRound) << "its edge repeated outward, not black";
+
+    EXPECT_EQ(comp.obscureRgba(row, Models::CensorEffect::Blur, 0.5, 0, 0).rgba, row.rgba) << "under a pixel";
+    EXPECT_FALSE(comp.obscureRgba(OverlayRaster{}, Models::CensorEffect::Blur, 1.0, 0, 0).isValid());
+    OverlayRaster wrong = row;
+    wrong.rgba.pop_back();
+    EXPECT_FALSE(comp.obscureRgba(wrong, Models::CensorEffect::Blur, 1.0, 0, 0).isValid()) << "not 4 bytes a pixel";
 }
 
 } // namespace Platemaker::Core

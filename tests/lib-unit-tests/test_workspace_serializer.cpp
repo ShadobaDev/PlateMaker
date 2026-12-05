@@ -273,6 +273,16 @@ Models::Workspace everyEnumWorkspace()
         ov.uid       = "ovl-" + std::to_string(i);
         ov.assetPath = "/assets/b" + std::to_string(i) + ".svg";
         ov.blend     = blends[i];
+        ov.role      = i == 5 ? Models::OverlayRole::Mask : Models::OverlayRole::Overlay;
+        p.getStripOverlays().push_back(ov);
+    }
+    const Models::CensorEffect effects[] = {Models::CensorEffect::Pixelate, Models::CensorEffect::Blur};
+    for (const Models::CensorEffect effect : effects) {
+        Models::StripOverlay ov;
+        ov.uid            = "censor-" + std::to_string(static_cast<int>(effect));
+        ov.role           = Models::OverlayRole::Censor;
+        ov.censor         = effect;
+        ov.censorSizeFrac = 0.025;
         p.getStripOverlays().push_back(ov);
     }
     return ws;
@@ -306,8 +316,25 @@ TEST(WorkspaceSerializerTest, EveryEnumerationValueRoundTripsByName)
     for (std::size_t i = 0; i < before.getInputImages().size(); ++i)
         EXPECT_EQ(after.getInputImages()[i].status, before.getInputImages()[i].status) << "input " << i;
     ASSERT_EQ(after.getStripOverlays().size(), before.getStripOverlays().size());
-    for (std::size_t i = 0; i < before.getStripOverlays().size(); ++i)
+    for (std::size_t i = 0; i < before.getStripOverlays().size(); ++i) {
         EXPECT_EQ(after.getStripOverlays()[i].blend, before.getStripOverlays()[i].blend) << "overlay " << i;
+        EXPECT_EQ(after.getStripOverlays()[i].role, before.getStripOverlays()[i].role) << "overlay " << i;
+        EXPECT_EQ(after.getStripOverlays()[i].censor, before.getStripOverlays()[i].censor) << "overlay " << i;
+        EXPECT_EQ(after.getStripOverlays()[i].censorSizeFrac, before.getStripOverlays()[i].censorSizeFrac)
+            << "overlay " << i;   // a stored value: written and read back exactly
+    }
+
+    // Only a mask writes its role: a workspace with none is written as it was before roles existed.
+    const nlohmann::json j = nlohmann::json::parse(ser.serialize(original));
+    const auto& written = j["projectItems"].back()["stripOverlays"];
+    EXPECT_FALSE(written[0].contains("role"));
+    EXPECT_EQ(written[5]["role"], "Mask");
+    // And only a censor its effect.
+    EXPECT_FALSE(written[5].contains("censor"));
+    EXPECT_FALSE(written[5].contains("censorSizeFrac"));
+    EXPECT_EQ(written[6].value("role", ""), "Censor");
+    EXPECT_EQ(written[6].value("censor", ""), "Pixelate");
+    EXPECT_EQ(written[7].value("censor", ""), "Blur");
 }
 
 TEST(WorkspaceSerializerTest, AnUnknownEnumerationNameFallsBackToTheFirstValue)
@@ -322,6 +349,7 @@ TEST(WorkspaceSerializerTest, AnUnknownEnumerationNameFallsBackToTheFirstValue)
     j["outputProfiles"][1]["lastSlicePolicy"] = "SomethingNew";
     j["outputProfiles"][1]["outputFormat"]    = "AVIF";
     j["projectItems"].back()["stripOverlays"][1]["blend"] = "ColorDodge";
+    j["projectItems"].back()["stripOverlays"][5]["role"]  = "Smudge";
     { std::ofstream out(tmp); out << j.dump(2); }
 
     const Models::Workspace loaded = ser.load(tmp.string());
@@ -329,6 +357,7 @@ TEST(WorkspaceSerializerTest, AnUnknownEnumerationNameFallsBackToTheFirstValue)
     EXPECT_EQ(loaded.outputProfiles()[1].lastSlicePolicy, Models::LastSlicePolicy::Crop);
     EXPECT_EQ(loaded.outputProfiles()[1].outputFormat,    Models::OutputFormat::PNG);
     EXPECT_EQ(loaded.projectItems.back().getStripOverlays()[1].blend, Models::BlendMode::Over);
+    EXPECT_EQ(loaded.projectItems.back().getStripOverlays()[5].role, Models::OverlayRole::Overlay);
 }
 
 TEST(WorkspaceSerializerTest, OptionalFieldsAbsentFromAnOlderFileTakeTheirDefaults)
@@ -402,7 +431,10 @@ TEST(WorkspaceSerializerTest, OptionalFieldsAbsentFromAnOlderFileTakeTheirDefaul
     const auto& ov = p.getStripOverlays()[0];
     EXPECT_TRUE(ov.enabled);
     EXPECT_EQ(ov.blend, Models::BlendMode::Over);
+    EXPECT_EQ(ov.role, Models::OverlayRole::Overlay);
     EXPECT_TRUE(ov.anchorInputUid.empty());
+    EXPECT_TRUE(ov.groupUid.empty());
+    EXPECT_TRUE(p.getOverlayGroups().empty());
     EXPECT_DOUBLE_EQ(ov.wFrac, 0.0);
     const auto& in0 = p.getInputImages()[0];
     EXPECT_FALSE(in0.uid.empty()) << "an input without a uid gets one on load";
@@ -678,7 +710,9 @@ TEST(WorkspaceSerializerTest, RoundTripPreservesProcessingSteps)
     ovl.enabled        = true;
     ovl.blend          = Models::BlendMode::Multiply;
     ovl.content        = R"({"shape":{"kind":"box"},"text":{"body":"HEY!"}})";   // the consumer's, kept as it is
+    ovl.groupUid       = "grp-1";
     proj.getStripOverlays().push_back(std::move(ovl));
+    proj.getOverlayGroups().push_back({"grp-1", "Page 4", false, true});
     original.projectItems.push_back(std::move(proj));
 
     const std::filesystem::path tmp =
@@ -715,11 +749,31 @@ TEST(WorkspaceSerializerTest, RoundTripPreservesProcessingSteps)
               nlohmann::json::parse(original.projectItems.front().getStripOverlays()[0].content));
     EXPECT_EQ(p.getStripOverlays()[0], original.projectItems.front().getStripOverlays()[0])
         << "the content's text comes back as it was written, so an overlay compares equal to itself";
+    EXPECT_EQ(p.getStripOverlays()[0].groupUid, "grp-1");
+    EXPECT_EQ(p.getOverlayGroups(), original.projectItems.front().getOverlayGroups()) << "name, mute and collapse";
+    // So the comparison sees the group too: an overlay moved to another group, or a group opened, is an edit.
+    Models::StripOverlay moved = p.getStripOverlays()[0];
+    moved.groupUid             = "grp-2";
+    EXPECT_NE(moved, p.getStripOverlays()[0]);
+    Models::OverlayGroup opened = p.getOverlayGroups()[0];
+    opened.collapsed            = !opened.collapsed;
+    EXPECT_NE(opened, p.getOverlayGroups()[0]);
 
     // In the file it is the object itself, not a string holding one: a reader of the workspace sees it.
     nlohmann::json j;
     { std::ifstream in(tmp); in >> j; }
     EXPECT_TRUE(j["projectItems"][0]["stripOverlays"][0]["content"].is_object());
+
+    // With no group, neither key is written: a workspace with none is written as it was.
+    Models::Workspace plain = makeMinimalWorkspace();
+    Models::ProjectItem ungrouped;
+    ungrouped.name = "Plain";
+    ungrouped.getStripOverlays().push_back(Models::StripOverlay{});
+    plain.projectItems.push_back(std::move(ungrouped));
+    ser.save(plain, tmp.string());
+    { std::ifstream in(tmp); in >> j; }
+    EXPECT_FALSE(j["projectItems"][0].contains("overlayGroups"));
+    EXPECT_FALSE(j["projectItems"][0]["stripOverlays"][0].contains("groupUid"));
 
     std::filesystem::remove(tmp);
 }

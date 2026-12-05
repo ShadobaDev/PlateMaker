@@ -37,6 +37,10 @@ FAULT_VIPS_OPERATION(icc_transform, (VipsImage* in, VipsImage** out, const char*
                      output_profile, out, in, out, output_profile)
 FAULT_VIPS_OPERATION(maplut, (VipsImage* in, VipsImage** out, VipsImage* lut, ...), lut, out, in, out, lut)
 FAULT_VIPS_OPERATION(resize, (VipsImage* in, VipsImage** out, double scale, ...), scale, out, in, out, scale)
+FAULT_VIPS_OPERATION(gaussblur, (VipsImage* in, VipsImage** out, double sigma, ...), sigma, out, in, out, sigma)
+FAULT_VIPS_OPERATION(shrink, (VipsImage* in, VipsImage** out, double hshrink, double vshrink, ...), vshrink, out,
+                     in, out, hshrink, vshrink)
+FAULT_VIPS_OPERATION(zoom, (VipsImage* in, VipsImage** out, int xfac, int yfac, ...), yfac, out, in, out, xfac, yfac)
 
 // --- libvips functions that are not operations ----------------------------------------------------
 FAULT_VIPS_IN_OUT(addalpha)
@@ -123,6 +127,19 @@ extern "C" int vips_bandjoin2(VipsImage* in1, VipsImage* in2, VipsImage** out, .
     }
     using Real = int (*)(VipsImage*, VipsImage*, VipsImage**, ...);
     return reinterpret_cast<Real>(Fault::real("vips_bandjoin2"))(in1, in2, out, nullptr);
+}
+
+// Two inputs and a mode: not the in/out shape. The library passes no options.
+static const bool fault_declared_composite2 = Fault::declare("vips_composite2");
+extern "C" int vips_composite2(VipsImage* base, VipsImage* overlay, VipsImage** out, VipsBlendMode mode, ...)
+{
+    switch (Fault::shoot("vips_composite2", out)) {
+    case Fault::Shot::Fail:  return Fault::vipsFailure("vips_composite2");
+    case Fault::Shot::Image: return 0;
+    case Fault::Shot::Pass:  break;
+    }
+    using Real = int (*)(VipsImage*, VipsImage*, VipsImage**, VipsBlendMode, ...);
+    return reinterpret_cast<Real>(Fault::real("vips_composite2"))(base, overlay, out, mode, nullptr);
 }
 
 // The matrix's values are the `...`: read them, then build it from an array.

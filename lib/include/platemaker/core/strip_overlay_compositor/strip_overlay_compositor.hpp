@@ -47,6 +47,8 @@
 
 namespace Platemaker::Core {
 
+class ScaledStrip;
+
 /**
  * \brief One decoded overlay ready to composite: its RGBA bitmap plus its strip-coordinate placement.
  *
@@ -61,6 +63,7 @@ struct PLATEMAKER_EXPORT LoadedOverlay {
     int w = 0;            //!< Bitmap width in pixels.
     int h = 0;            //!< Bitmap height in pixels.
     Models::BlendMode blend = Models::BlendMode::Over; //!< How it blends onto the slice.
+    std::string group;    //!< Its group's uid (\c PlacedOverlay::group): a mask in a group cuts only its group.
 };
 
 /**
@@ -138,12 +141,39 @@ public:
      * come out of one \c Models::resolveOverlayAnchors() call against one target width, rather than from
      * a scale the caller had to remember to pass to two functions.
      *
+     * A **mask** (\c Models::OverlayRole::Mask) is not in the result: rasterised with what its SVG covers shown
+     * (\c Models::k_maskCoverageClass), it is cut out of every overlay before it in \p overlays that its box
+     * meets, each keeping its alpha times one less the mask's. So it hides only what is below it, before any
+     * slice is cut, and the slices need not know of it. A mask that fails to load, or to be cut out of one
+     * overlay, is logged and skipped there.
+     *
+     * A **censor** (\c Models::OverlayRole::Censor) is in the result as its **patch**: the strip read round its
+     * box, the overlays before it that meet it composited on, obscured by its effect (\c obscureRgba()), its alpha
+     * what its asset covers (read as a mask's). Drawn in its place, it obscures what is below it and nothing above;
+     * a mask after it cuts it as any overlay. The strip's rows past its top and bottom are its edge rows repeated,
+     * so an effect does not darken there. A censor that fails, or has no \p strip to read, is logged and skipped.
+     *
      * \param overlays Overlays already resolved to absolute strip pixels by
      *                 \c Models::resolveOverlayAnchors().
+     * \param strip    The strip the overlays lie on, before it is sliced; read only for a censor.
      * \return The successfully rasterised overlays with their placement; empty when none are usable.
      */
     [[nodiscard]] std::vector<LoadedOverlay> rasterizeOverlays(
-        const std::vector<Models::PlacedOverlay>& overlays) const;
+        const std::vector<Models::PlacedOverlay>& overlays, ScaledStrip* strip = nullptr) const;
+
+    /**
+     * \brief A censor's effect on RGBA bytes, as the render applies it: for a consumer showing a censor.
+     *
+     * Pixelate makes blocks of \p size pixels, each the mean of its pixels, laid on the strip's grid: \p originX and
+     * \p originY say where the image's top-left pixel lies on the strip. Blur is a Gaussian of sigma \p size. The
+     * image's edges are repeated outward as far as the effect reaches, so give it the pixels round what is shown
+     * (a block's worth, or three sigmas) for it to agree with the render there.
+     *
+     * \return The image obscured, the same size; \p image as it is when \p size is under a pixel; empty (invalid)
+     *         when \p image is.
+     */
+    [[nodiscard]] OverlayRaster obscureRgba(const OverlayRaster& image, Models::CensorEffect effect, double size,
+                                            int originX, int originY) const;
 
     /**
      * \brief Renders \p assetPath so that it comes out \p width pixels wide. \c 0 → its own size.

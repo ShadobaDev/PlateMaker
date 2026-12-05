@@ -41,6 +41,54 @@ enum class BlendMode {
 };
 
 /**
+ * \brief What an overlay does to the strip: drawn onto it, or cutting the overlays below it.
+ */
+enum class OverlayRole {
+    Overlay, //!< Drawn onto the slices (the default).
+    Mask,    //!< Not drawn: hides the overlays below it where its asset covers them (StripOverlay::role).
+    Censor,  //!< Not drawn: pixelates or blurs what is below it where its asset covers it (StripOverlay::censor).
+};
+
+/**
+ * \brief How a censor (\c OverlayRole::Censor) obscures what is below it.
+ */
+enum class CensorEffect {
+    Pixelate, //!< Blocks \c StripOverlay::censorSizeFrac wide, each the mean of its pixels, on the strip's grid.
+    Blur,     //!< A Gaussian blur whose sigma is \c StripOverlay::censorSizeFrac.
+};
+
+/**
+ * \brief The class of what a mask's SVG covers, when it draws that hidden: a group with \c opacity="0".
+ *
+ * The library shows it when it rasterises a mask (a stylesheet sets its opacity to 1), and nothing else does: a
+ * viewer, or a library that does not know masks, draws the asset as the transparent image it is, rather than
+ * as a black shape over the strip.
+ */
+inline constexpr const char* k_maskCoverageClass = "platemaker-coverage";
+
+/**
+ * \brief A named group of overlays (\c StripOverlay::groupUid): what the consumer gathers to work on together, and
+ *        the reach of the masks inside it.
+ *
+ * A mask (\c OverlayRole::Mask) in a group cuts only the overlays of the same group below it; a mask in no group cuts
+ * every overlay below it, those in groups included. A muted group's overlays are not composited, and each keeps its
+ * own \c StripOverlay::enabled for when the group is enabled again. A censor obscures what is below it whatever the
+ * groups. The library does not require a group's overlays to stand together in composite order.
+ */
+struct OverlayGroup {
+    std::string uid;           //!< Local unique id ("grp-<hex>"), minted by ProjectItem::addOverlayGroup().
+    std::string name;          //!< What the consumer calls it; never read by the library.
+    bool enabled   = true;     //!< False: none of its overlays is composited.
+    bool collapsed = false;    //!< The consumer's view of the group, kept so work resumes as it was left; never read.
+
+    [[nodiscard]] bool operator==(const OverlayGroup& o) const noexcept
+    {
+        return uid == o.uid && name == o.name && enabled == o.enabled && collapsed == o.collapsed;
+    }
+    [[nodiscard]] bool operator!=(const OverlayGroup& o) const noexcept { return !(*this == o); }
+};
+
+/**
  * \brief One text/bubble overlay composited onto the strip at render time (strip domain).
  *
  * The overlay is a consumer-authored image asset positioned by its top-left corner in **strip
@@ -126,6 +174,40 @@ struct StripOverlay {
     BlendMode blend   = BlendMode::Over; //!< How it blends onto the slice beneath.
 
     /**
+     * \brief Drawn (\c Overlay), or a \c Mask: its asset's alpha is how much it hides of every overlay **below**
+     *        it in composite order, where they meet — wholly where it is opaque, partly where it is partly so.
+     *
+     * The pages and the overlays above it are untouched, and a mask is never drawn itself; \c blend is not read.
+     * An SVG mask may draw what it covers hidden, under \c k_maskCoverageClass, so that only a library that
+     * knows masks sees it; a raster mask's alpha is read as it is. A disabled mask hides nothing.
+     */
+    OverlayRole role = OverlayRole::Overlay;
+
+    /**
+     * \brief A censor's effect; read only when \c role is \c OverlayRole::Censor.
+     *
+     * A censor is not drawn: what is below it, the strip and the overlays before it in composite order, is
+     * obscured by the effect where its asset covers it, wholly where the asset is opaque, partly where it is partly
+     * so. It is drawn in its place in composite order, so the overlays above it are untouched and a mask above it
+     * cuts it as any overlay (what is below it then shows as it is). Its asset covers as a mask's does
+     * (\c k_maskCoverageClass).
+     */
+    CensorEffect censor = CensorEffect::Pixelate;
+    /**
+     * \brief The censor's strength, in the placement's unit (a fraction of the target width): Pixelate's block, Blur's
+     *        sigma. Read only for a censor; one that comes to under a pixel obscures nothing.
+     */
+    double censorSizeFrac = 0.0;
+
+    /**
+     * \brief The \c OverlayGroup::uid of the group it is in; empty for none.
+     *
+     * One that names no group of the project is in no group: the render treats it so, and the uid is kept, as an
+     * anchor to a page that is gone is kept (see \c groupOf()).
+     */
+    std::string groupUid;
+
+    /**
      * \brief What the consumer made the asset from — its own editable description — as the text of a JSON
      *        object; empty for none.
      *
@@ -150,7 +232,9 @@ struct StripOverlay {
     {
         return uid == o.uid && assetPath == o.assetPath && sha256 == o.sha256
             && anchorInputUid == o.anchorInputUid && xFrac == o.xFrac && yFrac == o.yFrac
-            && wFrac == o.wFrac && enabled == o.enabled && blend == o.blend && content == o.content;
+            && wFrac == o.wFrac && enabled == o.enabled && blend == o.blend && role == o.role
+            && censor == o.censor && censorSizeFrac == o.censorSizeFrac && groupUid == o.groupUid
+            && content == o.content;
     }
     [[nodiscard]] bool operator!=(const StripOverlay& o) const noexcept 
     { 
@@ -173,7 +257,28 @@ struct PlacedOverlay {
     int  width = 0;         //!< Rendered width in pixels; **0 = the asset's own size**.
     bool enabled = true;    //!< Carried through so the compositor skips it, exactly as before.
     BlendMode blend = BlendMode::Over;
+    OverlayRole role = OverlayRole::Overlay;   //!< Copied from the record.
+    CensorEffect censor = CensorEffect::Pixelate;   //!< Copied from the record.
+    double censorSize = 0.0;   //!< The censor's strength in this render's pixels (\c StripOverlay::censorSizeFrac).
+    std::string group;   //!< The uid of the group it is in, empty for none or for a group the project does not have.
 };
+
+/**
+ * \brief The group @p overlay is in, among @p groups; null when it is in none, or names a group that is not there.
+ *
+ * The one reading of \c StripOverlay::groupUid, shared by the render and the staleness signature so they cannot
+ * disagree. A linear search: a project has tens of groups, not thousands.
+ */
+[[nodiscard]] inline const OverlayGroup* groupOf(const StripOverlay&              overlay,
+                                                 const std::vector<OverlayGroup>& groups) noexcept
+{
+    if (overlay.groupUid.empty())
+        return nullptr;
+    for (const auto& g : groups)
+        if (g.uid == overlay.groupUid)
+            return &g;
+    return nullptr;
+}
 
 /**
  * \brief Turns page-anchored overlays into absolute strip coordinates for a known strip layout.
@@ -188,6 +293,9 @@ struct PlacedOverlay {
  * something that compiles — it used to be the same struct with its fields reinterpreted, and the only
  * thing stopping a second call was a sentence in this comment.
  *
+ * An overlay in a muted group (\c OverlayGroup::enabled false) comes out disabled, as one muted by its own
+ * \c enabled does; its group's uid is carried for a mask's reach (\c PlacedOverlay::group).
+ *
  * An overlay whose anchor page is **not in the layout** is *dropped from the result* and reported in
  * \p orphanedUids.  That is the honest reading of "the page it sat on is not being rendered": the page
  * may have been removed, or skipped this run as missing/unreadable.  Nothing is deleted — the record
@@ -195,6 +303,7 @@ struct PlacedOverlay {
  * reappears by itself once its page is back.
  *
  * \param overlays          The project's overlays, in composite order.
+ * \param groups            The project's overlay groups (\c ProjectItem::getOverlayGroups()).
  * \param pageTopByInputUid Strip-Y of each page's top edge, keyed by \c InputFile::uid — built from the
  *                          pages that actually landed in the strip (or, in a consumer, from the same
  *                          preview layout it is drawing).
@@ -206,6 +315,7 @@ struct PlacedOverlay {
  */
 [[nodiscard]] inline std::vector<PlacedOverlay> resolveOverlayAnchors(
     const std::vector<StripOverlay>&            overlays,
+    const std::vector<OverlayGroup>&            groups,
     const std::unordered_map<std::string, int>& pageTopByInputUid,
     int                                         targetWidth,
     std::vector<std::string>*                   orphanedUids = nullptr)
@@ -221,8 +331,13 @@ struct PlacedOverlay {
         PlacedOverlay p;
         p.uid       = o.uid;
         p.assetPath = o.assetPath;
-        p.enabled   = o.enabled;
+        const OverlayGroup* group = groupOf(o, groups);
+        p.enabled   = o.enabled && (!group || group->enabled);
+        p.group     = group ? group->uid : std::string{};
         p.blend     = o.blend;
+        p.role      = o.role;
+        p.censor    = o.censor;
+        p.censorSize = o.censorSizeFrac * targetWidth;   // not rounded: a sigma need not be whole
         p.x         = px(o.xFrac);
         p.width     = px(o.wFrac);   // 0 stays 0 — the asset's own size
 

@@ -96,7 +96,7 @@ ProcessingOutcome ProcessingPipeline::render(
     // happen inside the callback rather than over a collected list — that is what keeps only one
     // slice and ~two sources alive at a time.
     // -----------------------------------------------------------------------
-    SliceWriter writer(request, builder.pageTopByInputUid(), expectedTotal, callbacks);
+    SliceWriter writer(request, builder.pageTopByInputUid(), expectedTotal, builder.strip(), callbacks);
     outcome.records.reserve(static_cast<std::size_t>(writer.plannedSliceCount()));
 
     try {

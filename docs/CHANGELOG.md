@@ -4,6 +4,9 @@
 
 ### Changed
 
+- **Breaking — `processingConfigSignature()` and `resolveOverlayAnchors()` take the project's overlay groups**
+  (`ProjectItem::getOverlayGroups()`), after the overlays: a muted group or an overlay's group changes the render.
+  Pass `{}` for a project with no groups.
 - **Breaking — `ProjectEditor::sanitize()` records disk facts only.** It takes no arguments and no
   longer writes `FileStatus::Desynchronized`: a configuration change leaves every status clean. Ask
   `ProjectItem::detectFileStaleness()` which files are out of sync, and `detectStaleness()` whether the
@@ -17,6 +20,13 @@
 
 ### Added
 
+- **An overlay can be a mask** (`StripOverlay::role`): it is not drawn, and hides the overlays below it
+  where it covers them.
+- **An overlay can be a censor** (`OverlayRole::Censor`): it pixelates or blurs what is below it, the pages and
+  the overlays before it, where it covers them. `StripOverlayCompositor::obscureRgba()` applies the same effect
+  to a consumer's pixels, for a preview.
+- **Overlay groups** (`OverlayGroup`, `ProjectItem::addOverlayGroup()`, `StripOverlay::groupUid`,
+  `RenderRequest::overlayGroups`): a group can be muted, and a mask in a group hides only that group's overlays.
 - **`StripOverlay::content`**, the consumer's own description of an overlay's asset, saved in the workspace
   file as a JSON object beside the placement. The library stores it and never reads it; it is not part of
   staleness.
@@ -41,6 +51,11 @@
 - **Hashing a file and packing a workspace read a cloud drive at full speed on Windows.** On Google
   Drive a file was read at about 25 MB/s, so checking a chapter's files took ten seconds and slowed every
   other read of the drive meanwhile; it now reads at the drive's own speed.
+- **Rasterising an overlay no longer crashes when it is the first image work a program does.**
+  `StripOverlayCompositor::rasterizeOverlay()`, `rasterizeOverlayRgba()` and `rasterizeOverlays()` now start
+  libvips themselves, as the colour corrector's RGBA preview already did.
+- **A raster overlay at its own size is drawn pixel for pixel.** A scale that missed 1.0 only by rounding (a width
+  over a natural width, worked out through fractions) resampled it, softening its pixels though not its size.
 
 ## [0.6.0] — 06.11.2026
 

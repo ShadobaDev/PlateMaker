@@ -149,6 +149,18 @@ public:
      */
     [[nodiscard]] int width() const noexcept;
 
+    /**
+     * \brief The strip's rows \c [top, top + height), its whole width, as one image: what a slice there would hold.
+     *
+     * For what must read the strip round a place before it is sliced (a censor's patch). It is a lazy graph over the
+     * pages, so it costs nothing until its pixels are read. The band layout is the slices' (the same normalisation
+     * \c sliceAll() starts with). Only before \c sliceAll(), which releases the pages.
+     *
+     * \throws std::invalid_argument if the rows are not all inside the strip.
+     * \throws std::runtime_error    if a libvips operation fails, or the strip was already sliced past them.
+     */
+    [[nodiscard]] PixelBuffer span(int top, int height);
+
     // ---------------------------------------------------------------------------
     // Slicing
     // ---------------------------------------------------------------------------
