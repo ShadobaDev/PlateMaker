@@ -16,7 +16,7 @@ work happens in.
 - **Cascade.** Whichever section releases first takes its slot; the rest re-derive from the new
   baseline — ship a MINOR before a pending PATCH and the patch re-derives onto the new baseline.
 
-Baseline: **0.6.0 released** (`CMakeLists.txt`).
+Baseline: **0.7.0 released** (`CMakeLists.txt`).
 
 ---
 
