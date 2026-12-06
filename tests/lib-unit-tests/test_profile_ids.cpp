@@ -204,6 +204,33 @@ TEST(WorkspaceIdRepairTest, FirstProfileKeepsTheIdAndTheDuplicateGetsANewOne)
     EXPECT_TRUE(report.anyRepairs());
 }
 
+TEST(WorkspaceIdRepairTest, AProjectNamedAsAnEarlierOneIsRenamed)
+{
+    const auto project = [](const std::string& uid, const std::string& name) {
+        std::string json = projectJson("[]", "");
+        json.replace(json.find("proj-1"), std::string("proj-1").size(), uid);
+        json.replace(json.find("Chapter 01"), std::string("Chapter 01").size(), name);
+        return json;
+    };
+    const TempWorkspace ws("dup_project_name",
+                           workspaceJson("", "",
+                                         project("proj-a", "Chapter") + "," + project("proj-b", "Chapter") + ","
+                                             + project("proj-c", "Chapter (2)")));
+
+    Infrastructure::WorkspaceRepairReport report;
+    const auto loaded = Infrastructure::WorkspaceSerializer{}.load(ws.path(), report);
+
+    ASSERT_EQ(loaded.projectItems.size(), 3u);
+    EXPECT_EQ(loaded.projectItems[0].name, "Chapter") << "the first keeps it";
+    EXPECT_EQ(loaded.projectItems[1].name, "Chapter (3)") << "past a later project's name too";
+    EXPECT_EQ(loaded.projectItems[2].name, "Chapter (2)");
+    ASSERT_EQ(report.projects.size(), 1u);
+    EXPECT_EQ(report.projects[0].uid, "proj-b");
+    EXPECT_EQ(report.projects[0].oldName, "Chapter");
+    EXPECT_EQ(report.projects[0].newName, "Chapter (3)");
+    EXPECT_TRUE(report.anyRepairs()) << "a project's name alone is a repair";
+}
+
 TEST(WorkspaceIdRepairTest, ProjectReferenceStillResolvesToTheFirstProfile)
 {
     // This is what makes "first keeps the id" the right rule: the project does not lose its

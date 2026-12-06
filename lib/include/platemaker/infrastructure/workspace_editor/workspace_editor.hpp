@@ -195,7 +195,7 @@ public:
      * (Input/output uids are minted by \c ProjectItem::ensureUniqueFileUids(); profile ids by the
      * palette ops above — this closes the last identifier a consumer used to hand-roll.)
      *
-     * \param name Human-readable project name.
+     * \param name Human-readable project name, made unique (\c uniqueProjectName()).
      * \return Reference to the newly appended project. Valid until the next mutation of the
      *         workspace's project list; the caller typically populates it immediately.
      */
@@ -220,11 +220,35 @@ public:
      * \c ProjectItem::ensureUniqueFileUids().
      *
      * \param source  The project to seed from (typically one already in this workspace).
-     * \param newName Name for the new project.
+     * \param newName Name for the new project, made unique (\c uniqueProjectName()).
      * \return Reference to the newly appended project. Valid until the next mutation of the
      *         workspace's project list.
      */
     Models::ProjectItem& duplicateProject(const Models::ProjectItem& source, std::string newName);
+
+    /**
+     * \brief Gives \p project the name \p name, made unique as \c uniqueProjectName() makes it.
+     *
+     * A project's name is unique in its workspace: the CLI picks a project by it, so a second of one
+     * name could never be picked. A consumer that wants to refuse a taken name rather than have it
+     * suffixed asks \c projectNameTaken() first; this is the gate behind that question.
+     */
+    void renameProject(Models::ProjectItem& project, std::string name);
+
+    /**
+     * \brief Whether a project other than the one with uid \p exceptUid is named \p name (compared
+     *        exactly, as the CLI looks a project up).
+     */
+    [[nodiscard]] bool projectNameTaken(const std::string& name, const std::string& exceptUid = {}) const;
+
+    /**
+     * \brief \p name if no other project has it, otherwise the first of "<name> (2)", "<name> (3)"…
+     *        that none has. The project with uid \p exceptUid is not counted (a rename keeps its own).
+     *
+     * \c addProject(), \c duplicateProject() and \c renameProject() store the name through it, and
+     * \c WorkspaceSerializer::load() gives it to a project whose name an earlier one already has.
+     */
+    [[nodiscard]] std::string uniqueProjectName(const std::string& name, const std::string& exceptUid = {}) const;
 
     // -----------------------------------------------------------------------
     // Project ↔ profile links
@@ -266,11 +290,12 @@ public:
      * Called by \c WorkspaceSerializer::load(): it moves the parsed vectors into the workspace,
      * then mints missing ids, deduplicates, and drops persisted presets — the single copy of the
      * rules a loaded file is put through.  Always runs the full repair, so it cannot be used to
-     * smuggle an invalid palette in.
+     * smuggle an invalid palette in.  It also renames a project whose name an earlier one has
+     * (\c uniqueProjectName()): the first keeps it.
      *
      * \param canvas The parsed canvas profiles (moved in).
      * \param output The parsed output profiles (moved in).
-     * \param report Filled with any identifier collisions repaired; cleared first.
+     * \param report Filled with any identifier and project-name collisions repaired; cleared first.
      */
     void installLoaded(std::vector<Models::CanvasProfile>&& canvas,
                        std::vector<Models::OutputProfile>&& output,

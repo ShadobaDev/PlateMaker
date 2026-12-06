@@ -118,6 +118,33 @@ def test_process_standard_pipeline_produces_slices(
     assert slices[-1].name == "output_006.png"
 
 
+def test_process_two_input_folders_of_one_name_make_two_projects(
+    platemaker_bin: pathlib.Path,
+    tmp_workspace:  pathlib.Path,
+) -> None:
+    """
+    A project made by ``process --input`` is named after its folder. Two folders of one name
+    (``a/pages``, ``b/pages``) are two projects, the second named ``pages (2)``, so that
+    ``--project`` can pick either.
+    """
+    ws = tmp_workspace / "project.platemaker.json"
+    create_workspace(platemaker_bin, ws, target_width=800, slice_height=1280)
+    for parent in ("a", "b"):
+        pages = tmp_workspace / parent / "pages"
+        pages.mkdir(parents=True)
+        _make_pages(pages, 1, width=800, height=1280)
+        output_dir = tmp_workspace / parent / "output"
+        output_dir.mkdir()
+        result = _run_process(platemaker_bin, ws, output_dir, ["--input", str(pages)])
+        assert result.returncode == 0, f"process failed:\n{result.stderr}"
+
+    listed = subprocess.run(
+        [str(platemaker_bin), "workspace", "list-projects", "--workspace", str(ws)],
+        capture_output=True, text=True)
+    assert listed.returncode == 0, listed.stderr
+    assert "pages (2)" in listed.stdout, listed.stdout
+
+
 def _make_mixed_band_pages(input_dir: pathlib.Path) -> None:
     """Interleave RGB (3-band) and RGBA (4-band) pages, each shorter than the slice height,
     so a single slice straddles an RGB→RGBA boundary and forces the mixed-band join."""
