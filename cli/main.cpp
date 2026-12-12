@@ -1863,13 +1863,11 @@ static int cmdProjectCreate(const Opts& opts)
         return 2;
     }
 
-    // Duplicate name check.
-    for (const auto& pi : ws.projectItems) {
-        if (pi.name == opts.get("name")) {
-            std::cerr << "Error: project '" << opts.get("name")
-                      << "' already exists. Use 'project mod' to modify it.\n";
-            return 1;
-        }
+    // A name picks a project: a second of one name could never be picked.
+    if (WorkspaceEditor(ws).projectNameTaken(opts.get("name"))) {
+        std::cerr << "Error: project '" << opts.get("name")
+                  << "' already exists. Use 'project mod' to modify it.\n";
+        return 1;
     }
 
     // The library mints the project uid (a workspace-unique concern the consumer must not own).
@@ -1945,15 +1943,11 @@ static int cmdProjectMod(const Opts& opts)
     }
 
     if (opts.has("new-name")) {
-        // Duplicate check for new name.
-        for (const auto& p : ws.projectItems) {
-            if (p.name == opts.get("new-name") && &p != pi) {
-                std::cerr << "Error: project '" << opts.get("new-name")
-                          << "' already exists.\n";
-                return 1;
-            }
+        if (WorkspaceEditor(ws).projectNameTaken(opts.get("new-name"), pi->uid)) {
+            std::cerr << "Error: project '" << opts.get("new-name") << "' already exists.\n";
+            return 1;
         }
-        pi->name = opts.get("new-name");
+        WorkspaceEditor(ws).renameProject(*pi, opts.get("new-name"));
     }
 
     if (opts.has("input")) {
@@ -2084,11 +2078,9 @@ static int cmdProjectDuplicate(const Opts& opts)
     }
 
     // The copy's name must be free.
-    for (const auto& p : ws.projectItems) {
-        if (p.name == newName) {
-            std::cerr << "Error: project '" << newName << "' already exists.\n";
-            return 1;
-        }
+    if (WorkspaceEditor(ws).projectNameTaken(newName)) {
+        std::cerr << "Error: project '" << newName << "' already exists.\n";
+        return 1;
     }
 
     // Seed a new project from the source: input files + profile links (canvas + output) only. The

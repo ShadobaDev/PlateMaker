@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.7.1] — 13.12.2026
+
+### Added
+
+- **`WorkspaceEditor::renameProject()`, `projectNameTaken()` and `uniqueProjectName()`.** A project's name is
+  unique in its workspace: adding, duplicating and renaming a project give a taken name a suffix, `<name> (2)`.
+
+### Fixed
+
+- **Two projects can no longer share a name.** The CLI picks a project by its name, so the second of two could
+  never be picked. `project create`, `project mod --new-name` and `project duplicate` refuse a taken name; a second
+  `process --input` folder of an existing project's name now makes `<name> (2)`, and a workspace that has two is
+  repaired on load: the later one is renamed, as `WorkspaceRepairReport::projects` reports.
+
 ## [0.7.0] — 05.12.2026
 
 ### Changed

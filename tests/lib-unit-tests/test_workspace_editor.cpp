@@ -326,6 +326,34 @@ TEST(WorkspaceEditorTest, AddProjectMintsAUniqueProjUidAndAppends)
 }
 
 // ---------------------------------------------------------------------------
+// Projects: a name is unique in its workspace (the CLI picks a project by it)
+// ---------------------------------------------------------------------------
+
+TEST(WorkspaceEditorTest, AProjectNameTakenIsSuffixedAndARenameKeepsItsOwn)
+{
+    Models::Workspace ws;
+    Infrastructure::WorkspaceEditor ed(ws);
+
+    ed.addProject("Chapter");
+    ed.addProject("Chapter");
+    ed.duplicateProject(ws.projectItems[0], "Chapter");
+    ASSERT_EQ(ws.projectItems.size(), 3u);
+    EXPECT_EQ(ws.projectItems[1].name, "Chapter (2)");
+    EXPECT_EQ(ws.projectItems[2].name, "Chapter (3)") << "a copy too";
+
+    EXPECT_TRUE(ed.projectNameTaken("Chapter"));
+    EXPECT_FALSE(ed.projectNameTaken("chapter")) << "compared exactly, as the CLI looks a project up";
+    EXPECT_FALSE(ed.projectNameTaken("Chapter", ws.projectItems[0].uid)) << "its own name is not taken from it";
+
+    ed.renameProject(ws.projectItems[0], "Chapter");
+    EXPECT_EQ(ws.projectItems[0].name, "Chapter") << "renamed to its own name: unchanged";
+    ed.renameProject(ws.projectItems[0], "Chapter (2)");
+    EXPECT_EQ(ws.projectItems[0].name, "Chapter (2) (2)");
+    ed.renameProject(ws.projectItems[0], "Prologue");
+    EXPECT_EQ(ws.projectItems[0].name, "Prologue");
+}
+
+// ---------------------------------------------------------------------------
 // Projects: duplicateProject — a naive seed (inputs + profile links), not a render clone
 // ---------------------------------------------------------------------------
 

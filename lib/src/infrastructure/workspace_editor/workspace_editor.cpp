@@ -289,7 +289,7 @@ Models::ProjectItem& WorkspaceEditor::addProject(std::string name)
         taken.push_back(p.uid);
 
     Models::ProjectItem project;
-    project.name = std::move(name);
+    project.name = uniqueProjectName(name);
     project.uid  = makeUniqueId("proj", taken);
 
     m_ws.projectItems.push_back(std::move(project));
@@ -305,7 +305,7 @@ Models::ProjectItem& WorkspaceEditor::duplicateProject(const Models::ProjectItem
         taken.push_back(p.uid);
 
     Models::ProjectItem copy;
-    copy.name           = std::move(newName);
+    copy.name           = uniqueProjectName(newName);
     copy.uid            = makeUniqueId("proj", taken); // fresh, workspace-unique; the source keeps its own
     copy.inputDirectory = source.inputDirectory;       // input-side hint (last-scanned folder); harmless
 
@@ -336,6 +336,27 @@ Models::ProjectItem& WorkspaceEditor::duplicateProject(const Models::ProjectItem
 
     m_ws.projectItems.push_back(std::move(copy));
     return m_ws.projectItems.back();
+}
+
+void WorkspaceEditor::renameProject(Models::ProjectItem& project, std::string name)
+{
+    project.name = uniqueProjectName(name, project.uid);
+}
+
+bool WorkspaceEditor::projectNameTaken(const std::string& name, const std::string& exceptUid) const
+{
+    return std::any_of(m_ws.projectItems.begin(), m_ws.projectItems.end(), [&](const Models::ProjectItem& p) {
+        return p.name == name && (exceptUid.empty() || p.uid != exceptUid);
+    });
+}
+
+std::string WorkspaceEditor::uniqueProjectName(const std::string& name, const std::string& exceptUid) const
+{
+    constexpr int k_firstSuffix = 2;   // "Chapter (2)": the second of its name
+    std::string   candidate     = name;
+    for (int n = k_firstSuffix; projectNameTaken(candidate, exceptUid); ++n)
+        candidate = name + " (" + std::to_string(n) + ")";
+    return candidate;
 }
 
 // ---------------------------------------------------------------------------
@@ -399,6 +420,18 @@ void WorkspaceEditor::installLoaded(std::vector<Models::CanvasProfile>&& canvas,
     // Presets last: the collapse pass hands out relinks and drops copies, so it must run on a
     // list that is already free of duplicate ids.
     migrateOutputProfilePresets(m_ws);
+
+    // A project's name is how the CLI finds it: a second of one name was unreachable. The first keeps it.
+    for (std::size_t i = 1; i < m_ws.projectItems.size(); ++i) {
+        Models::ProjectItem& p = m_ws.projectItems[i];
+        const bool earlier = std::any_of(m_ws.projectItems.begin(), m_ws.projectItems.begin() + std::ptrdiff_t(i),
+                                         [&](const Models::ProjectItem& q) { return q.name == p.name; });
+        if (!earlier)
+            continue;
+        const std::string oldName = p.name;
+        p.name                    = uniqueProjectName(oldName, p.uid);
+        report.projects.push_back({p.uid, oldName, p.name});
+    }
 }
 
 // ---------------------------------------------------------------------------
