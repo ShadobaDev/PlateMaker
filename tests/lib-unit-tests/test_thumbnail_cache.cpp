@@ -26,7 +26,10 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <iomanip>
 #include <regex>
+#include <sstream>
 #include <string>
 #include <utility>
 
@@ -214,17 +217,21 @@ TEST(ThumbnailCacheTest, ExifRotatedInputPreviewsUpright)
     EXPECT_GT(h, w) << "an EXIF-90° input must preview upright (portrait), not sideways";
 }
 
-TEST(ThumbnailCacheTest, ThumbnailFilenameCarriesCacheVersionToken)
+TEST(ThumbnailCacheTest, ThumbnailFilenameIsASaltedDigest)
 {
-    TempDir tmp("ver");
+    TempDir tmp("salt");
     ThumbnailCache cache(tmp.file("cache"));
 
-    // The filename must carry a ".vN" generation token so a change in generation logic re-keys the whole
-    // cache — a path+mtime cache cannot otherwise detect a logic change against an old-dated source.
-    // Match the shape, not a specific number, so bumping the version does not break this guard.
-    const std::string thumb = cache.thumbnailPath(tmp.file("photo.jpg"));
-    EXPECT_TRUE(std::regex_search(thumb, std::regex(R"(\.v[0-9]+\.png$)")))
-        << "thumbnail filename lacks a .vN cache-generation token: " << thumb;
+    // The digest must be salted, so a change in generation logic can re-key the whole cache — a path+mtime
+    // cache cannot otherwise detect a logic change against an old-dated source. An unsalted digest is the
+    // name a pre-0.5.0 (sideways, EXIF-ignoring) thumbnail has on disk: it must never be served again.
+    const std::string src   = tmp.file("photo.jpg");
+    const std::string stem  = fs::path(cache.thumbnailPath(src)).stem().string();
+    std::ostringstream unsalted;
+    unsalted << std::hex << std::setw(16) << std::setfill('0') << std::hash<std::string>{}(src);
+
+    EXPECT_TRUE(std::regex_match(stem, std::regex("[0-9a-f]{16}"))) << "not a 16-digit hex digest: " << stem;
+    EXPECT_NE(stem, unsalted.str()) << "thumbnail filename is the unsalted path digest";
 }
 
 // --- failures: every one is a throw, and none leaves a partial thumbnail behind --------------------

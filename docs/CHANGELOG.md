@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **Thumbnail cache files are named `<digest>.png`, without the `.vN` suffix.** The thumbnails already cached are
+  made again once; the old files can be deleted with the rest of `.platemaker-cache`.
+
 ## [0.7.1] — 13.12.2026
 
 ### Added
