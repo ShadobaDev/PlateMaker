@@ -36,6 +36,7 @@ platemaker/
 ├── cli/                     # platemaker binary — links libplatemaker
 ├── tests/
 │   ├── lib-unit-tests/      # GoogleTest C++ unit tests for libplatemaker
+│   ├── lib-start-tests/     # the library's first call made from several threads at once
 │   ├── lib-fault-tests/     # its error paths, by making libvips/libarchive/libc calls fail (Linux only)
 │   └── cli-tests/           # pytest-based Python integration tests for the CLI
 └── docs/
@@ -109,7 +110,7 @@ build (copied next to the binaries at build time), not from PATH.
 
 ### Linux / WSL2
 
-Tested on **Ubuntu 22.04 LTS** (native and inside WSL 2).
+Ubuntu 24.04, Debian 13 or newer (native or inside WSL 2): libvips 8.15 is the oldest that builds and runs.
 
 ```bash
 sudo apt update
@@ -211,7 +212,8 @@ self-contained: all required DLLs are bundled in `bin/`.
 
 ### Linux — system prerequisites
 
-`libplatemaker.so` links dynamically against libvips. Install it before using the package:
+The packages are built on Ubuntu 24.04. `libplatemaker.so` links dynamically against libvips, 8.15 or newer.
+Install it before using the package:
 
 ```bash
 # Ubuntu / Debian
