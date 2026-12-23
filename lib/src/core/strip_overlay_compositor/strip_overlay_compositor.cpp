@@ -12,6 +12,8 @@
 
 #include <platemaker/core/strip_overlay_compositor/strip_overlay_compositor.hpp>
 
+#include "infrastructure/vips_start/vips_start.hpp"
+
 #include <platemaker/core/scaled_strip/scaled_strip.hpp>
 #include <platemaker/infrastructure/log/log.hpp>
 
@@ -70,19 +72,6 @@ VipsImage* laidIn(VipsImage* image, int x, int y, int w, int h)
 }
 
 /**
- * \brief Starts libvips unless a call already has. The library does not own the vips lifecycle, and a consumer has no
- *        vips headers to call VIPS_INIT with; the first calls here, vips_foreign_find_load() and a file's probe, do
- *        not start it themselves (svgload does), so a preview that rasterised an overlay first crashed.
- */
-void ensureVips()
-{
-    // GCOVR_EXCL_START: VIPS_INIT fails only on a broken install, never once a test has started libvips
-    if (VIPS_INIT("platemaker"))
-        vips_error_clear();   // a genuine init failure surfaces as the load failing below
-    // GCOVR_EXCL_STOP
-}
-
-/**
  * \brief How far a raster's scale may miss 1.0 and still load untouched. A scale a consumer works out (a width over a
  *        natural width, through fractions) can miss it in its last bits, and resampling then changes pixels though
  *        not the size; a billionth is a pixel's drift only past a billion pixels wide.
@@ -100,7 +89,7 @@ PixelBuffer load(const std::string& assetPath, double scale, bool coverage)
 {
     if (assetPath.empty())
         return {};
-    ensureVips();
+    Infrastructure::startVips();
 
     // Vector and raster reach the requested size by genuinely different routes, and "scale" is not a
     // shared option: svgload takes it (it is a render resolution), pngload does not even accept the
@@ -166,7 +155,7 @@ PixelBuffer loadAtWidth(const std::string& assetPath, int width, bool coverage)
 {
     if (width <= 0)
         return load(assetPath, 1.0, coverage);
-    ensureVips();
+    Infrastructure::startVips();
 
     // Probe for the natural width. libvips loaders are lazy, so this reads enough of the asset to know
     // its size without decoding pixels — for an SVG, a parse of a few KB.
@@ -414,6 +403,7 @@ OverlayRaster StripOverlayCompositor::rasterizeSvgRgba(const std::string& svg, d
 {
     if (svg.empty())
         return {};
+    Infrastructure::startVips();
 
     VipsImage* img = nullptr;
     // svgload_buffer does not copy: the block must outlive the load. It does — svg is alive for this
@@ -452,7 +442,7 @@ OverlayRaster StripOverlayCompositor::obscureRgba(const OverlayRaster& image, Mo
         return {};
     if (size < k_minCensorPx)
         return image;
-    ensureVips();
+    Infrastructure::startVips();
     VipsImage* const in = vips_image_new_from_memory_copy(image.rgba.data(), image.rgba.size(), image.width,
                                                           image.height, 4, VIPS_FORMAT_UCHAR);
     OverlayRaster out = in ? toRgba(obscured(PixelBuffer{in}, effect, size, originX, originY)) : OverlayRaster{};

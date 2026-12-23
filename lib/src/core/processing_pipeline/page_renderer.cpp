@@ -11,6 +11,7 @@
  */
 
 #include "page_renderer.hpp"
+#include "infrastructure/vips_start/vips_start.hpp"
 
 #include <platemaker/core/colour_corrector/colour_corrector.hpp>
 #include <platemaker/core/margin_cropper/margin_cropper.hpp>
@@ -37,6 +38,7 @@ namespace Log = Platemaker::Infrastructure::Log;
 HeaderGeometry headerGeometry(const std::string& filePath)
 {
     HeaderGeometry geo;
+    Infrastructure::startVips();
     VipsImage* img = vips_image_new_from_file(
         filePath.c_str(), "access", VIPS_ACCESS_SEQUENTIAL, nullptr);
     if (!img) {

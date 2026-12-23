@@ -17,6 +17,8 @@
 #include <platemaker/infrastructure/file/file_meta_data.hpp>
 #include <platemaker/infrastructure/file/path_utf8.hpp>
 
+#include "infrastructure/vips_start/vips_start.hpp"
+
 #include <vips/vips.h>
 
 // PSDs through minipsd's libvips plugin (psdsave_layers): minipsd is compiled into the plugin, private
@@ -207,6 +209,7 @@ std::string TemplateGenerator::generate(
     // the pixel buffer in-place.  This approach is compatible with all
     // libvips 8.x versions (no vips_copy_memory dependency).
     // -----------------------------------------------------------------------
+    Infrastructure::startVips();
     VipsImage* canvas = vips_image_new_memory();
     if (!canvas) {
         throw std::runtime_error(

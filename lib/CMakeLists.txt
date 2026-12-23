@@ -40,6 +40,7 @@ set(PLATEMAKER_SOURCES
     src/infrastructure/workspace_editor/workspace_editor.cpp
     src/infrastructure/project_editor/project_editor.cpp
     src/infrastructure/thumbnail_cache/thumbnail_cache.cpp
+    src/infrastructure/vips_start/vips_start.cpp
     src/infrastructure/build_info/build_info.cpp
 )
 

@@ -36,6 +36,8 @@
 
 #include <platemaker/core/scaler/scaler.hpp>
 
+#include "infrastructure/vips_start/vips_start.hpp"
+
 #include <platemaker/infrastructure/log/log.hpp>
 
 #include <vips/vips.h>
@@ -67,6 +69,8 @@ namespace Platemaker::Core {
 ScaledImage Scaler::scale(const std::string& filePath, int targetWidth) const
 {
     checkTargetWidth(targetWidth);
+
+    Infrastructure::startVips();
 
     // Load with VIPS_ACCESS_RANDOM so the whole image is decoded into a flat in-memory buffer, so every
     // downstream op (resize, extract, join, save) can read tiles in any order without the "out of order
