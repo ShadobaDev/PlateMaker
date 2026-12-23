@@ -305,7 +305,9 @@ TEST_F(LibvipsFailureTest, ACensorWhosePatchCannotBeMadeIsSkippedAndLeaksNothing
                 SCOPED_TRACE(std::string(function) + " call " + std::to_string(n));
                 const int before = Fault::liveObjects();
                 Fault::failCall(function, n);
-                EXPECT_LT(compositor.rasterizeOverlays(defs, &strip).size(), 2u) << "what failed is skipped";
+                std::vector<std::string> failures;
+                EXPECT_LT(compositor.rasterizeOverlays(defs, &strip, &failures).size(), 2u) << "what failed is skipped";
+                EXPECT_FALSE(failures.empty()) << "and reported";
                 EXPECT_EQ(Fault::liveObjects(), before);
                 vips_error_clear();
             }

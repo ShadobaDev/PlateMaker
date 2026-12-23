@@ -15,6 +15,9 @@
   function that 8.15 does not have.
 - **Masks and censors work with libvips older than 8.17** (Ubuntu 24.04, Debian 13). They were left out of the output,
   and the render reported success.
+- **An overlay that cannot be drawn is a warning of the render**, with its file and the reason: a mask or a censor
+  whose file is missing was left out silently. `rasterizeOverlays()` takes an optional list for them, and
+  `platemaker process` prints them.
 
 ## [0.7.1] — 13.12.2026
 
