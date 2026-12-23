@@ -12,14 +12,17 @@
 
 #include <platemaker/core/strip_overlay_compositor/strip_overlay_compositor.hpp>
 
+#include "infrastructure/file/file_reader.hpp"
 #include "infrastructure/vips_start/vips_start.hpp"
 
 #include <platemaker/core/scaled_strip/scaled_strip.hpp>
+#include <platemaker/infrastructure/file/path_utf8.hpp>
 #include <platemaker/infrastructure/log/log.hpp>
 
 #include <vips/vips.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <stdexcept>
@@ -79,7 +82,31 @@ VipsImage* laidIn(VipsImage* image, int x, int y, int w, int h)
 constexpr double k_unitScaleTolerance = 1e-9;
 
 //! Shows what a mask's SVG covers (Models::k_maskCoverageClass): a rule beats the attribute that hides it.
-const std::string k_coverageStylesheet = std::string(".") + Models::k_maskCoverageClass + " { opacity: 1 }";
+const std::string k_coverageStyle = std::string("<style xmlns=\"http://www.w3.org/2000/svg\">.")
+                                    + Models::k_maskCoverageClass + " { opacity: 1 }</style>";
+
+constexpr std::size_t k_svgReadBlock = 64 * 1024;
+
+/**
+ * \brief The SVG at @p assetPath with what a mask covers shown; empty when it hides nothing under
+ *        Models::k_maskCoverageClass, and the file is to be loaded as it is.
+ *
+ * The rule goes into the text, before the root's closing tag, because svgload takes a stylesheet only since
+ * libvips 8.17.
+ */
+std::string svgWithCoverageShown(const std::string& assetPath)
+{
+    Infrastructure::FileReader       file(Infrastructure::utf8ToPath(assetPath));
+    std::array<char, k_svgReadBlock> block;
+    std::string                      svg;
+    while (const std::size_t count = file.read(block.data(), block.size()))
+        svg.append(block.data(), count);
+
+    const std::size_t rootEnd = svg.rfind("</");
+    if (rootEnd == std::string::npos || svg.find(Models::k_maskCoverageClass) == std::string::npos)
+        return {};
+    return svg.insert(rootEnd, k_coverageStyle);
+}
 
 /**
  * \brief Loads @p assetPath at @p scale as RGBA (StripOverlayCompositor::rasterizeOverlay()); with @p coverage, an
@@ -106,12 +133,18 @@ PixelBuffer load(const std::string& assetPath, double scale, bool coverage)
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     const bool vector = name.find("svg") != std::string::npos;
 
-    VipsImage* img = !vector  ? vips_image_new_from_file(assetPath.c_str(), "access", VIPS_ACCESS_RANDOM, nullptr)
-                   : coverage ? vips_image_new_from_file(assetPath.c_str(), "access", VIPS_ACCESS_RANDOM,
-                                                         "scale", scale, "stylesheet", k_coverageStylesheet.c_str(),
-                                                         nullptr)
-                              : vips_image_new_from_file(assetPath.c_str(), "access", VIPS_ACCESS_RANDOM,
-                                                         "scale", scale, nullptr);
+    const std::string shown = vector && coverage ? svgWithCoverageShown(assetPath) : std::string();
+    VipsImage*        img   = nullptr;
+    if (!shown.empty()) {
+        // The image is read lazily, after this function: the blob keeps a copy of the text for as long.
+        VipsBlob* const blob = vips_blob_copy(shown.data(), shown.size());
+        vips_call("svgload_buffer", blob, &img, "access", VIPS_ACCESS_RANDOM, "scale", scale, nullptr);
+        vips_area_unref(VIPS_AREA(blob));
+    } else if (vector) {
+        img = vips_image_new_from_file(assetPath.c_str(), "access", VIPS_ACCESS_RANDOM, "scale", scale, nullptr);
+    } else {
+        img = vips_image_new_from_file(assetPath.c_str(), "access", VIPS_ACCESS_RANDOM, nullptr);
+    }
     if (!img)
         return {};
 

@@ -30,7 +30,8 @@ jobs:
           # windows-2022, not windows-latest: the msvc preset's generator is "Visual Studio 17 2022".
           - { os: windows-2022,   preset: msvc-release }
           - { os: windows-latest, preset: mingw-release }
-          - { os: ubuntu-latest,  preset: linux-release }
+          # ubuntu-24.04, not ubuntu-latest: the oldest libvips supported (8.15), and where release.yml builds.
+          - { os: ubuntu-24.04,   preset: linux-release }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7

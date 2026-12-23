@@ -758,6 +758,10 @@ TEST(StripOverlayCompositorTest, AMaskHidesTheOverlaysBelowItWhereItCovers)
     defs[1].assetPath = half.path();
     EXPECT_NEAR(alphaAt(comp.rasterizeOverlays(defs)[0], 8, 10), k_halfAlpha, k_rounding);
 
+    // One that hides nothing under the class covers with what it draws.
+    defs[1].assetPath = square.path();
+    EXPECT_NEAR(alphaAt(comp.rasterizeOverlays(defs)[0], 8, 10), 0.0, 1.0);
+
     // A mask turned off, or one whose box the overlay's does not meet, hides nothing.
     defs[1].assetPath = mask.path();
     defs[1].enabled   = false;

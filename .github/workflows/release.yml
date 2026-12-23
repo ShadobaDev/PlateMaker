@@ -33,7 +33,9 @@ jobs:
             toolchain: msvc
             preset: dist-msvc-release
             artifacts: dist/*.zip
-          - os: ubuntu-latest
+          # The oldest Ubuntu supported, not ubuntu-latest: built against a newer libvips, the library asks for
+          # functions that 24.04's 8.15 does not have.
+          - os: ubuntu-24.04
             toolchain: gcc
             preset: dist-linux-release
             artifacts: dist/*.tar.gz
@@ -127,7 +129,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: dist
-          merge-multiple: true      # flatten pkg-windows-latest-{mingw,msvc}/ + pkg-ubuntu-latest-gcc/ into dist/
+          merge-multiple: true      # flatten pkg-windows-latest-{mingw,msvc}/ + pkg-ubuntu-24.04-gcc/ into dist/
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
