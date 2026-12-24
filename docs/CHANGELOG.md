@@ -7,6 +7,18 @@
 - **Thumbnail cache files are named `<digest>.png`, without the `.vN` suffix.** The thumbnails already cached are
   made again once; the old files can be deleted with the rest of `.platemaker-cache`.
 
+### Fixed
+
+- **The first calls into the library may come from several threads at once.** Two threads that made their first
+  image together, two thumbnails say, could crash the program or fail.
+- **The Linux packages are built for Ubuntu 24.04 and its libvips 8.15.** They were built against 8.18, and called a
+  function that 8.15 does not have.
+- **Masks and censors work with libvips older than 8.17** (Ubuntu 24.04, Debian 13). They were left out of the output,
+  and the render reported success.
+- **An overlay that cannot be drawn is a warning of the render**, with its file and the reason: a mask or a censor
+  whose file is missing was left out silently. `rasterizeOverlays()` takes an optional list for them, and
+  `platemaker process` prints them.
+
 ## [0.7.1] — 13.12.2026
 
 ### Added

@@ -17,3 +17,5 @@ graphify-out
 # Temporary files for editors
 temp
 *.log
+# Playwright MCP snapshots and screenshots
+.playwright-mcp/

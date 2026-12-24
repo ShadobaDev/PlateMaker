@@ -12,6 +12,8 @@
 
 #include <platemaker/core/colour_corrector/colour_corrector.hpp>
 
+#include "infrastructure/vips_start/vips_start.hpp"
+
 #include <platemaker/infrastructure/log/log.hpp>
 
 #include <vips/vips.h>
@@ -207,17 +209,10 @@ void ColourCorrector::applyToRgba(unsigned char* rgba, int width, int height,
     if (!rgba || width <= 0 || height <= 0)
         throw std::runtime_error("ColourCorrector::applyToRgba — invalid buffer or dimensions");
 
-    // The lib does not own the vips lifecycle, and a GUI consumer cannot call VIPS_INIT itself (it has no
-    // vips headers) — it may reach here (a live grade preview) before any render has initialised vips.
-    // VIPS_INIT only does anything on its first successful call, so ensure it before touching vips.
-    // GCOVR_EXCL_START: VIPS_INIT fails only on a broken install, never once a test has started libvips
-    if (VIPS_INIT("platemaker"))
-        vips_error_clear(); // a genuine init failure surfaces as a throw from the vips calls below
-    // GCOVR_EXCL_STOP
-
     // Neutral grade → leave the bytes untouched (matches apply()'s no-op fast path).
     if (Models::isNeutral(cc))
         return;
+    Infrastructure::startVips();
 
     const std::size_t nbytes = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4u;
 

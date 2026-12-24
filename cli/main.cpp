@@ -1333,6 +1333,14 @@ public:
         std::cerr << "  Strip    assembled " << sym::arrow << " " << total << " slice(s)\n";
     }
 
+    // A warning of the slice phase: an overlay left out. One about an input is in the Inputs section already.
+    void warning(const std::string& message)
+    {
+        if (!m_inputsPrinted) return;
+        endBar();
+        std::cerr << "     " << sym::warn << " " << message << "\n";
+    }
+
     // Per-slice progress tick.
     void progress(int done, int total, const std::string& name)
     {
@@ -1673,11 +1681,14 @@ static int cmdProcess(const Opts& opts)
                 std::cerr << (level == L::Error ? "Error: " : "Warning: ") << msg << '\n';
         };
     } else {
-        // Beauty-dump: the input tally / strip marker / progress bar cover the run, so onLog(Info/Warning)
-        // is intentionally not wired (it would duplicate onInput and onProgress). Fatal errors surface via
+        // Beauty-dump: the input tally / strip marker / progress bar cover the run, so of onLog only the warnings
+        // of the slice phase are shown (the rest would duplicate onInput and onProgress). Fatal errors surface via
         // outcome.error, post-render failures via applyProcessingResults()'s return — both below.
         // (Per-component diagnostic tracing is a separate channel: the --trace shadow argument, handled
         // in runCli(); its output goes to the logger's sink on stderr, clear of the progress bar.)
+        callbacks.onLog = [&](Platemaker::Core::ProcessingLogLevel level, const std::string& msg) {
+            if (level == Platemaker::Core::ProcessingLogLevel::Warning) dump.warning(msg);
+        };
         callbacks.onInput          = [&](const Platemaker::Core::InputResult& r)        { dump.onInput(r); };
         callbacks.onSlicingStarted = [&](const Platemaker::Core::SlicingStarted& s)     { dump.slicingStarted(s.expectedSliceCount); };
         callbacks.onProgress       = [&](const Platemaker::Core::ProcessingProgress& p) { dump.progress(p.sliceDone, p.sliceTotal, p.sliceName); };

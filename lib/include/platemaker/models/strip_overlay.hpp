@@ -60,7 +60,7 @@ enum class CensorEffect {
 /**
  * \brief The class of what a mask's SVG covers, when it draws that hidden: a group with \c opacity="0".
  *
- * The library shows it when it rasterises a mask (a stylesheet sets its opacity to 1), and nothing else does: a
+ * The library shows it when it rasterises a mask (a CSS rule sets its opacity to 1), and nothing else does: a
  * viewer, or a library that does not know masks, draws the asset as the transparent image it is, rather than
  * as a black shape over the strip.
  */

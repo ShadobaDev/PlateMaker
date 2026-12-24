@@ -31,6 +31,7 @@
 #include <platemaker/infrastructure/thumbnail_cache/thumbnail_cache.hpp>
 
 #include "infrastructure/file/atomic_file.hpp"   // publishTempFile()
+#include "infrastructure/vips_start/vips_start.hpp"
 #include <platemaker/infrastructure/file/path_utf8.hpp>
 #include <platemaker/core/pixel_buffer/pixel_buffer.hpp>
 
@@ -201,6 +202,7 @@ void writeThumbnail(const std::string& destPath, VipsImage* shrunk)
 std::string ThumbnailCache::generateByDecoding(const std::string& sourceFilePath)
 {
     const std::string destPath = thumbnailPath(sourceFilePath);
+    startVips();
 
     VipsImage* out = nullptr;
     if (vips_thumbnail(sourceFilePath.c_str(), &out, 200,

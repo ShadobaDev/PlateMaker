@@ -676,7 +676,14 @@ TEST(StripOverlayCompositorTest, RasterizeOverlaysSkipsUnusableEntriesAndKeepsOr
     defs[4].uid = "no-asset";
 
     StripOverlayCompositor comp;
-    const auto loaded = comp.rasterizeOverlays(defs);
+    std::vector<std::string> failures;
+    const auto               loaded = comp.rasterizeOverlays(defs, nullptr, &failures);
+
+    // Only what could not be drawn is reported, with its file.
+    ASSERT_EQ(failures.size(), 1u);
+    EXPECT_NE(failures[0].find("missing"), std::string::npos) << failures[0];
+    EXPECT_NE(failures[0].find("no-such-file-anywhere.svg"), std::string::npos) << failures[0];
+    EXPECT_NE(failures[0].back(), ' ') << "the reason is given: " << failures[0];
 
     // A broken bubble must not abort a chapter render, and the survivors keep their input order.
     ASSERT_EQ(loaded.size(), 2u);
@@ -757,6 +764,10 @@ TEST(StripOverlayCompositorTest, AMaskHidesTheOverlaysBelowItWhereItCovers)
     constexpr double k_rounding  = 2.0;   // the coverage and the cut each round to a whole step of 255
     defs[1].assetPath = half.path();
     EXPECT_NEAR(alphaAt(comp.rasterizeOverlays(defs)[0], 8, 10), k_halfAlpha, k_rounding);
+
+    // One that hides nothing under the class covers with what it draws.
+    defs[1].assetPath = square.path();
+    EXPECT_NEAR(alphaAt(comp.rasterizeOverlays(defs)[0], 8, 10), 0.0, 1.0);
 
     // A mask turned off, or one whose box the overlay's does not meet, hides nothing.
     defs[1].assetPath = mask.path();
@@ -988,15 +999,19 @@ TEST(StripOverlayCompositorTest, ACensorWithNothingToObscureIsSkipped)
     StripOverlayCompositor comp;
     Models::PlacedOverlay  censor = censorAt(cover.path(), 0, 0, Models::CensorEffect::Pixelate, k_block);
 
-    EXPECT_TRUE(comp.rasterizeOverlays({censor}).empty()) << "no strip to read";
+    std::vector<std::string> failures;
+    EXPECT_TRUE(comp.rasterizeOverlays({censor}, nullptr, &failures).empty()) << "no strip to read";
+    EXPECT_EQ(failures.size(), 1u) << "a failure, unlike the rest below: those have nothing to obscure";
+    failures.clear();
     censor.censorSize = 0.5;
-    EXPECT_TRUE(comp.rasterizeOverlays({censor}, &strip).empty()) << "under a pixel";
+    EXPECT_TRUE(comp.rasterizeOverlays({censor}, &strip, &failures).empty()) << "under a pixel";
     censor.censorSize = k_block;
     censor.enabled    = false;
-    EXPECT_TRUE(comp.rasterizeOverlays({censor}, &strip).empty()) << "turned off";
+    EXPECT_TRUE(comp.rasterizeOverlays({censor}, &strip, &failures).empty()) << "turned off";
     censor.enabled = true;
     censor.x       = 100;
-    EXPECT_TRUE(comp.rasterizeOverlays({censor}, &strip).empty()) << "off the strip";
+    EXPECT_TRUE(comp.rasterizeOverlays({censor}, &strip, &failures).empty()) << "off the strip";
+    EXPECT_TRUE(failures.empty()) << failures.front();
 
     // A grey strip is read as sRGB, as a slice there is composited.
     ScaledStrip grey;

@@ -68,8 +68,12 @@ std::vector<LoadedOverlay> loadOverlaysForStrip(
         emitLog(callbacks.onLog, ProcessingLogLevel::Warning,
                 "Skipping overlay " + uid + ": the page it is anchored to is not in this render.");
 
-    StripOverlayCompositor compositor;
-    return compositor.rasterizeOverlays(placed, &strip);
+    StripOverlayCompositor     compositor;
+    std::vector<std::string>   failures;
+    std::vector<LoadedOverlay> loaded = compositor.rasterizeOverlays(placed, &strip, &failures);
+    for (const auto& failure : failures)
+        emitLog(callbacks.onLog, ProcessingLogLevel::Warning, failure);
+    return loaded;
 }
 
 } // namespace

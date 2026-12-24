@@ -133,7 +133,7 @@ public:
     /**
      * \brief Rasterises the enabled overlays' assets once each, in \p overlays order.
      *
-     * A disabled overlay, one with an empty path, or one that fails to load is skipped (logged,
+     * A disabled overlay, one with an empty path, or one that fails to load is skipped (reported,
      * non-fatal — a broken bubble must not abort a whole chapter render).  Each result is promoted to
      * RGBA so compositing has a consistent band layout.
      *
@@ -145,21 +145,24 @@ public:
      * (\c Models::k_maskCoverageClass), it is cut out of every overlay before it in \p overlays that its box
      * meets, each keeping its alpha times one less the mask's. So it hides only what is below it, before any
      * slice is cut, and the slices need not know of it. A mask that fails to load, or to be cut out of one
-     * overlay, is logged and skipped there.
+     * overlay, is reported and skipped there.
      *
      * A **censor** (\c Models::OverlayRole::Censor) is in the result as its **patch**: the strip read round its
      * box, the overlays before it that meet it composited on, obscured by its effect (\c obscureRgba()), its alpha
      * what its asset covers (read as a mask's). Drawn in its place, it obscures what is below it and nothing above;
      * a mask after it cuts it as any overlay. The strip's rows past its top and bottom are its edge rows repeated,
-     * so an effect does not darken there. A censor that fails, or has no \p strip to read, is logged and skipped.
+     * so an effect does not darken there. A censor that fails, or has no \p strip to read, is reported and skipped;
+     * one off the strip, or whose size is under a pixel, obscures nothing and is only skipped.
      *
      * \param overlays Overlays already resolved to absolute strip pixels by
      *                 \c Models::resolveOverlayAnchors().
      * \param strip    The strip the overlays lie on, before it is sliced; read only for a censor.
+     * \param failures Optional: receives a line, for the user, for each overlay that could not be drawn or applied.
      * \return The successfully rasterised overlays with their placement; empty when none are usable.
      */
     [[nodiscard]] std::vector<LoadedOverlay> rasterizeOverlays(
-        const std::vector<Models::PlacedOverlay>& overlays, ScaledStrip* strip = nullptr) const;
+        const std::vector<Models::PlacedOverlay>& overlays, ScaledStrip* strip = nullptr,
+        std::vector<std::string>* failures = nullptr) const;
 
     /**
      * \brief A censor's effect on RGBA bytes, as the render applies it: for a consumer showing a censor.

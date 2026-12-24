@@ -13,6 +13,7 @@
 #include <platemaker/infrastructure/image_io/image_io.hpp>
 
 #include "infrastructure/file/atomic_file.hpp"   // publishTempFile()
+#include "infrastructure/vips_start/vips_start.hpp"
 #include <platemaker/infrastructure/file/path_utf8.hpp>
 
 #include <vips/vips.h>
@@ -30,6 +31,7 @@ namespace Platemaker::Infrastructure {
 
 Core::PixelBuffer ImageIO::decode(const std::string& filePath, bool convertToSRGB) const
 {
+    startVips();
     // VIPS_ACCESS_RANDOM allows any downstream operation (e.g. crop, extract)
     // to access arbitrary rows without a second file read.  For the standard
     // pipeline Scaler::scale() loads via vips_thumbnail() directly; ImageIO::decode

@@ -163,6 +163,30 @@ def chapter(platemaker_bin: pathlib.Path, tmp_workspace: pathlib.Path):
 # Tests
 # ---------------------------------------------------------------------------
 
+@pytest.mark.parametrize("flags", [[], ["--json"]])
+def test_an_overlay_whose_file_is_missing_is_reported(
+    platemaker_bin: pathlib.Path,
+    tmp_workspace:  pathlib.Path,
+    chapter,
+    flags:          list[str],
+) -> None:
+    """The render goes on without it, and says so: a censor left out must not pass unnoticed."""
+    workspace, _, project, _ = chapter
+    _set_overlay(workspace, anchor_to=ANCHOR_PAGE, y=BUBBLE_Y)
+    data  = json.loads(workspace.read_text())
+    asset = str(tmp_workspace / "gone.svg")
+    data["projectItems"][0]["stripOverlays"][0].update(assetPath=asset, role="Censor", censor="Blur",
+                                                       censorSizeFrac=0.05)
+    workspace.write_text(json.dumps(data))
+
+    result = subprocess.run(
+        [str(platemaker_bin), "process", "--workspace", str(workspace), "--project", project, *flags],
+        capture_output=True, text=True, encoding="utf-8",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stderr.count("ovl-caption") == 1 and "gone.svg" in result.stderr, result.stderr
+
+
 def test_anchored_bubble_rides_its_page_when_a_page_is_inserted_above(
     platemaker_bin: pathlib.Path,
     tmp_workspace:  pathlib.Path,
