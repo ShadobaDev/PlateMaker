@@ -302,6 +302,70 @@ TEST_F(TemplatePsdTest, EmptyLayerAndDpiAreApplied)
     EXPECT_DOUBLE_EQ(p.dpiX, 72.0);
 }
 
+TEST_F(TemplatePsdTest, TheCallersLayersLieBetweenTheTemplateAndTheEmptyLayer)
+{
+    constexpr int kCanvas = 40, kSide = 8, kHalf = 128;   // px, px, half of a byte's opacity
+    const Bytes red = [] {
+        Bytes px;
+        for (int i = 0; i < kSide * kSide; ++i) px.insert(px.end(), {255, 0, 0, 255});
+        return px;
+    }();
+    TemplateOptions o;
+    o.format     = TemplateFormat::Psd;
+    o.emptyLayer = true;
+    o.layers     = {{"Guide \xC4\x85", 20, 12, kSide, kSide, red.data(), 1.0},
+                    {"Past the edge", -4, kCanvas - 4, kSide, kSide, red.data(), 0.5}};
+    TemplateGenerator{}.generate(templateProfile(kCanvas, kCanvas), {}, path("t.psd"), o);
+
+    const Psd p = read(readFile(m_dir / "t.psd"));
+    EXPECT_EQ(p.width, 40u);
+    EXPECT_EQ(p.height, 40u);
+    EXPECT_DOUBLE_EQ(p.dpiX, 300.0);
+    ASSERT_EQ(p.layers.size(), 4u);
+    EXPECT_EQ(p.layers[0].unicodeName, u"Template");
+    EXPECT_EQ(p.layers[1].unicodeName, u"Guide \u0105");
+    EXPECT_EQ(p.layers[2].unicodeName, u"Past the edge");
+    EXPECT_EQ(p.layers[3].unicodeName, u"Layer");
+
+    const auto rectangle = [](const Layer &l) { return std::vector<int>{l.left, l.top, l.right, l.bottom}; };
+    EXPECT_EQ(rectangle(p.layers[1]), (std::vector<int>{20, 12, 28, 20}));
+    EXPECT_EQ(rectangle(p.layers[2]), (std::vector<int>{-4, 36, 4, 44})) << "kept whole, the canvas is not grown";
+    EXPECT_EQ(p.layers[1].opacity, 255);
+    EXPECT_EQ(p.layers[2].opacity, kHalf);
+
+    VipsImage *layer = nullptr;
+    vips_call("psdload", path("t.psd").c_str(), &layer, "layer", 1, nullptr);
+    EXPECT_EQ(takePixels(layer), red) << "the caller's pixels as given";
+
+    // What an app that ignores layers shows: the layers over the template.
+    const auto shown = [&](int x, int y) {
+        const auto at = p.composite.begin() + (y * kCanvas + x) * 4;
+        return Bytes(at, at + 3);
+    };
+    EXPECT_EQ(shown(24, 16), (Bytes{255, 0, 0}));
+    EXPECT_NE(shown(1, 38), shown(38, 38)) << "the half seen layer tints the margin it lies on";
+    EXPECT_NE(shown(1, 38), (Bytes{255, 0, 0}));
+}
+
+TEST_F(TemplatePsdTest, ALayerThatCannotBeWrittenIsRejected)
+{
+    const Bytes pixel(4, 255);
+    const Platemaker::Core::TemplateLayer good{"G", 0, 0, 1, 1, pixel.data(), 1.0};
+    const auto refused = [&](TemplateFormat format, const Platemaker::Core::TemplateLayer &layer) {
+        TemplateOptions o;
+        o.format = format;
+        o.layers = {layer};
+        EXPECT_THROW(TemplateGenerator{}.generate(templateProfile(40, 40), {}, path("t"), o), std::invalid_argument);
+        EXPECT_FALSE(std::filesystem::exists(m_dir / "t"));
+    };
+    refused(TemplateFormat::Png, good);   // a PNG has no layers
+    auto bad = good; bad.rgba = nullptr;   refused(TemplateFormat::Psd, bad);
+    bad = good;      bad.width = 0;        refused(TemplateFormat::Psd, bad);
+    bad = good;      bad.height = -1;      refused(TemplateFormat::Psd, bad);
+    bad = good;      bad.opacity = 1.5;    refused(TemplateFormat::Psd, bad);
+    bad = good;      bad.opacity = -0.5;   refused(TemplateFormat::Psd, bad);
+}
+
 TEST(TemplateOptionsTest, OptionsForReadsTheProfile)
 {
     // The profile's resolution and template settings are the options; nothing else decides them.

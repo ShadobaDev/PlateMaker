@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.3]
+
+### Added
+
+- **`TemplateOptions::layers`: a PSD template can hold further layers**, pictures given by the caller, each with its
+  name, place and opacity. They lie above the template and below the empty layer.
+
 ## [0.7.2] — 24.12.2026
 
 ### Changed

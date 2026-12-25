@@ -28,6 +28,7 @@
 
 #include <vips/vips.h>
 
+#include <cstdint>
 #include <fstream>
 #include <functional>
 #include <string>
@@ -408,12 +409,17 @@ TEST_F(LibvipsFailureTest, ATemplateThatCannotBeDrawnOrEncodedThrowsAndLeaksNoth
     const Fault::Scratch     scratch;
     Core::TemplateOptions    psd;
     psd.format = Models::TemplateFormat::Psd;
+    psd.emptyLayer = true;
+    const std::vector<std::uint8_t> pixel(4, 255);
+    Core::TemplateOptions           layered = psd;
+    layered.layers = {{"Guide", 0, 0, 1, 1, pixel.data(), 1.0}};
 
     for (const auto& [f, options] :
          {std::pair{Failure{"vips_image_new_memory", 1, "vips_image_new_memory() returned null"}, Core::TemplateOptions{}},
           std::pair{Failure{"vips_image_write_prepare", 1, "vips_image_write_prepare failed"}, Core::TemplateOptions{}},
           std::pair{Failure{"vips_pngsave_buffer", 1, "cannot encode the PNG"}, Core::TemplateOptions{}},
           std::pair{Failure{"vips_copy", 1, "cannot encode the PSD"}, psd},
+          std::pair{Failure{"vips_image_new_from_memory", 1, "cannot encode the PSD"}, layered},
           std::pair{Failure{"vips_target_new_to_memory", 1, "cannot encode the PSD"}, psd}}) {
         SCOPED_TRACE(f.function);
         const int before = Fault::liveObjects();

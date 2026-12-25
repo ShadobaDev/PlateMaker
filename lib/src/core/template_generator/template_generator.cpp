@@ -13,6 +13,7 @@
  * \copyright Copyright (c) 2026 Bartlomiej Mucha <shadobadev@gmail.com>
  */
 
+#include <platemaker/core/pixel_buffer/pixel_buffer.hpp>
 #include <platemaker/core/template_generator/template_generator.hpp>
 #include <platemaker/infrastructure/file/file_meta_data.hpp>
 #include <platemaker/infrastructure/file/path_utf8.hpp>
@@ -69,7 +70,46 @@ void fillRect(VipsImage* img,
 
 using Bytes = std::vector<std::uint8_t>;
 
-/// Encodes the drawn canvas as a PSD: the template layer, and an empty one above it on request.
+constexpr int    k_rgbaBands   = 4;
+constexpr double k_fullOpacity = 255.0; // of a PSD layer, stored in one byte
+
+/// Refuses layers that cannot be written as asked, before anything is drawn.
+void checkLayers(const TemplateOptions& options)
+{
+    if (!options.layers.empty() && options.format != TemplateFormat::Psd)
+        throw std::invalid_argument("TemplateGenerator: only a PSD template can have further layers");
+    for (const TemplateLayer& layer : options.layers) {
+        if (!layer.rgba || layer.width <= 0 || layer.height <= 0)
+            throw std::invalid_argument("TemplateGenerator: the layer '" + layer.name + "' has no pixels");
+        if (!(layer.opacity >= 0.0 && layer.opacity <= 1.0))
+            throw std::invalid_argument("TemplateGenerator: the opacity of the layer '" + layer.name +
+                                        "' must be from 0 to 1, got " + std::to_string(layer.opacity));
+    }
+}
+
+[[noreturn]] void failPsd()
+{
+    const std::string err = vips_error_buffer();
+    vips_error_clear();
+    throw std::runtime_error("TemplateGenerator: cannot encode the PSD: " + err);
+}
+
+/// \p layer as an image over the caller's pixels, with the fields psdsave_layers reads.
+PixelBuffer layerImage(const TemplateLayer& layer)
+{
+    const std::size_t bytes = static_cast<std::size_t>(layer.width) * static_cast<std::size_t>(layer.height) * k_rgbaBands;
+    VipsImage* image = vips_image_new_from_memory(layer.rgba, bytes, layer.width, layer.height, k_rgbaBands, VIPS_FORMAT_UCHAR);
+    if (!image) failPsd();
+    image->Type    = VIPS_INTERPRETATION_sRGB;
+    image->Xoffset = layer.left;
+    image->Yoffset = layer.top;
+    vips_image_set_string(image, "psd-layer-name", layer.name.c_str());
+    vips_image_set_int(image, "psd-layer-opacity", static_cast<int>(std::lround(layer.opacity * k_fullOpacity)));
+    return PixelBuffer(image);
+}
+
+/// Encodes the drawn canvas as a PSD: the template layer, the caller's above it, and an empty one at the
+/// top on request.
 Bytes encodePsd(VipsImage* canvas, const TemplateOptions& options)
 {
     // The plugin would write a larger canvas as a PSB; a template stays a PSD, which every drawing app opens.
@@ -80,30 +120,34 @@ Bytes encodePsd(VipsImage* canvas, const TemplateOptions& options)
 
     minipsd_vips_init();   // registers psdsave_layers once; later calls do nothing
 
-    // Each image is a layer, bottom first, named by its psd-layer-* fields. The canvas carries the
-    // resolution (its xres) and is also the composite: the empty layer above it changes nothing.
-    VipsImage* empty = nullptr;
-    if (vips_copy(canvas, &empty, nullptr) != 0) {
-        const std::string err = vips_error_buffer();
-        vips_error_clear();
-        throw std::runtime_error("TemplateGenerator: cannot encode the PSD: " + err);
-    }
+    // Each image is a layer, bottom first, named by its psd-layer-* fields. The canvas, the first one,
+    // carries the resolution (its xres).
     vips_image_set_string(canvas, "psd-layer-name", "Template");
-    vips_image_set_string(empty, "psd-layer-name", "Layer");
-    vips_image_set_int(empty, "psd-layer-empty", 1);
-
-    VipsImage* layers[2] = {canvas, empty};
-    void*      buf       = nullptr;
-    size_t     len       = 0;
-    const int  rc        = minipsd_vips_psdsave_layers_buffer(layers, options.emptyLayer ? 2 : 1, &buf, &len,
-                                                              "composite", canvas,
-                                                              "compression", MINIPSD_VIPS_COMPRESSION_ZIP, nullptr);
-    g_object_unref(empty);
-    if (rc != 0) {
-        const std::string err = vips_error_buffer();
-        vips_error_clear();
-        throw std::runtime_error("TemplateGenerator: cannot encode the PSD: " + err);
+    std::vector<PixelBuffer> above;
+    for (const TemplateLayer& layer : options.layers)
+        above.push_back(layerImage(layer));
+    if (options.emptyLayer) {
+        VipsImage* empty = nullptr;
+        if (vips_copy(canvas, &empty, nullptr) != 0) failPsd();
+        vips_image_set_string(empty, "psd-layer-name", "Layer");
+        vips_image_set_int(empty, "psd-layer-empty", 1);
+        above.emplace_back(empty);
     }
+    std::vector<VipsImage*> layers{canvas};
+    for (const PixelBuffer& layer : above)
+        layers.push_back(layer.vipsImage());
+
+    // The composite is the canvas itself while nothing is drawn over it; else the plugin composes it.
+    void*     buf   = nullptr;
+    size_t    len   = 0;
+    const int count = static_cast<int>(layers.size());
+    const int rc    = options.layers.empty()
+        ? minipsd_vips_psdsave_layers_buffer(layers.data(), count, &buf, &len, "composite", canvas,
+                                             "compression", MINIPSD_VIPS_COMPRESSION_ZIP, nullptr)
+        : minipsd_vips_psdsave_layers_buffer(layers.data(), count, &buf, &len,
+                                             "width", canvas->Xsize, "height", canvas->Ysize,
+                                             "compression", MINIPSD_VIPS_COMPRESSION_ZIP, nullptr);
+    if (rc != 0) failPsd();
     Bytes bytes(static_cast<const std::uint8_t*>(buf), static_cast<const std::uint8_t*>(buf) + len);
     g_free(buf);
     return bytes;
@@ -198,6 +242,7 @@ std::string TemplateGenerator::generate(
     if (!(options.dpi > 0.0))
         throw std::invalid_argument(
             "TemplateGenerator: dpi must be positive, got " + std::to_string(options.dpi));
+    checkLayers(options);
     // libvips keeps resolution in pixels per millimetre; pngsave writes it to the pHYs chunk.
     const double pxPerMm = options.dpi / 25.4;
 

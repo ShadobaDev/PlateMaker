@@ -14,6 +14,7 @@
 #ifndef PLATEMAKER_CORE_TEMPLATE_GENERATOR_HPP
 #define PLATEMAKER_CORE_TEMPLATE_GENERATOR_HPP
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -25,6 +26,21 @@
 namespace Platemaker::Core {
 
 using Models::TemplateFormat;
+
+/**
+ * \brief A picture the caller adds to a PSD template as a layer of its own: a guide to draw over, say.
+ *
+ * What it shows, its name and its place are the caller's; the library puts it there as given.
+ */
+struct TemplateLayer {
+    std::string         name;            //!< The layer's name (UTF-8).
+    int                 left    = 0;     //!< Its left edge on the canvas, in pixels; it may reach past the canvas.
+    int                 top     = 0;     //!< Its top edge on the canvas, in pixels; it may reach past the canvas.
+    int                 width   = 0;     //!< Its width in pixels.
+    int                 height  = 0;     //!< Its height in pixels.
+    const std::uint8_t* rgba    = nullptr; //!< width × height × 4 bytes, sRGB, alpha not premultiplied; read during generate() only.
+    double              opacity = 1.0;   //!< The layer's own opacity, 0 to 1; a drawing app shows it and can change it.
+};
 
 /**
  * \brief How a template file is written, as opposed to what it shows (the canvas profile).
@@ -39,6 +55,9 @@ struct TemplateOptions {
     TemplateFormat format = TemplateFormat::Png;
     /// PSD only: an empty layer named "Layer" above the template, ready to draw on. Ignored for PNG.
     bool emptyLayer = false;
+    /// PSD only: pictures above the template and below the empty layer, bottom first. They are no part of a
+    /// template's signature, so a file that has them is not one to track in CanvasProfile::templates.
+    std::vector<TemplateLayer> layers;
 };
 
 /// One field of a template's signature that changed since the template was generated.
@@ -84,8 +103,8 @@ struct TemplateCheck {
  *
  * \note The template is saved losslessly as PNG or PSD (TemplateOptions::format), regardless of the
  *       OutputProfile::outputFormat setting, at the resolution in TemplateOptions::dpi. A PSD holds the
- *       template as a layer named "Template", plus an empty "Layer" above it on request; PSD caps each
- *       side at 30000 px.
+ *       template as a layer named "Template", then the caller's own layers (TemplateOptions::layers) and an
+ *       empty "Layer" at the top, both on request; PSD caps each side at 30000 px.
  */
 class PLATEMAKER_EXPORT TemplateGenerator {
 public:
@@ -102,14 +121,15 @@ public:
      *                      width and slice height. Ignored while the guides are compiled out.
      * \param outputPath    Absolute path (UTF-8) where the template file will be written, whatever its
      *                      extension. Parent directories must already exist.
-     * \param options       How the file is written: resolution, format, an empty layer.
+     * \param options       How the file is written: resolution, format, further layers.
      *
      * \return The SHA-256 (hex) of the bytes written — computed from them in memory, not by reading the
      *         file back, which in a synced folder may still be the old copy. Record it in
      *         CanvasTemplateInfo::sha256 so check() can tell a file changed outside the application.
      *
      * \throws std::invalid_argument if the canvas size or margins are degenerate, the dpi is not positive,
-     *                               or a PSD side exceeds 30000 px.
+     *                               a PSD side exceeds 30000 px, or a layer of TemplateOptions::layers is
+     *                               asked for in a PNG, has no pixels or has an opacity outside 0 to 1.
      * \throws std::runtime_error    if the image cannot be written to \p outputPath.
      */
     std::string generate(
