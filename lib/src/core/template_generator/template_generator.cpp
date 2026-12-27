@@ -149,6 +149,7 @@ Bytes encodePsd(VipsImage* canvas, const TemplateOptions& options)
         layers.push_back(layer.vipsImage());
 
     // The composite is the canvas itself while nothing is drawn over it; else the plugin composes it.
+    // RLE, not ZIP: At least one app shows an 8-bit file with ZIP layers as one flat layer.
     void*     buf   = nullptr;
     size_t    len   = 0;
     const int count = static_cast<int>(layers.size());
