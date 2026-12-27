@@ -40,6 +40,9 @@ struct TemplateLayer {
     int                 height  = 0;     //!< Its height in pixels.
     const std::uint8_t* rgba    = nullptr; //!< width × height × 4 bytes, sRGB, alpha not premultiplied; read during generate() only.
     double              opacity = 1.0;   //!< The layer's own opacity, 0 to 1; a drawing app shows it and can change it.
+    /// Its layer mask, or none: width × height bytes, 255 where the layer is seen, 0 where it is hidden and still
+    /// there, for a drawing app to uncover. Read during generate() only.
+    const std::uint8_t* mask    = nullptr;
 };
 
 /**

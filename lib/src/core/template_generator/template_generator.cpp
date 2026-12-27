@@ -105,7 +105,18 @@ PixelBuffer layerImage(const TemplateLayer& layer)
     image->Yoffset = layer.top;
     vips_image_set_string(image, "psd-layer-name", layer.name.c_str());
     vips_image_set_int(image, "psd-layer-opacity", static_cast<int>(std::lround(layer.opacity * k_fullOpacity)));
-    return PixelBuffer(image);
+    PixelBuffer pixels(image);
+    if (layer.mask) {
+        const std::size_t maskBytes = static_cast<std::size_t>(layer.width) * static_cast<std::size_t>(layer.height);
+        VipsImage* mask = vips_image_new_from_memory(layer.mask, maskBytes, layer.width, layer.height, 1, VIPS_FORMAT_UCHAR);
+        if (!mask) failPsd();
+        mask->Xoffset = layer.left;
+        mask->Yoffset = layer.top;
+        vips_image_set_image(image, "psd-layer-mask", mask);
+        vips_image_set_int(image, "psd-layer-mask-default-color", 0);   // what is painted past it is hidden too
+        g_object_unref(mask);   // the layer's image holds it now
+    }
+    return pixels;
 }
 
 /// Encodes the drawn canvas as a PSD: the template layer, the caller's above it, and an empty one at the
@@ -143,10 +154,10 @@ Bytes encodePsd(VipsImage* canvas, const TemplateOptions& options)
     const int count = static_cast<int>(layers.size());
     const int rc    = options.layers.empty()
         ? minipsd_vips_psdsave_layers_buffer(layers.data(), count, &buf, &len, "composite", canvas,
-                                             "compression", MINIPSD_VIPS_COMPRESSION_ZIP, nullptr)
+                                             "compression", MINIPSD_VIPS_COMPRESSION_RLE, nullptr)
         : minipsd_vips_psdsave_layers_buffer(layers.data(), count, &buf, &len,
                                              "width", canvas->Xsize, "height", canvas->Ysize,
-                                             "compression", MINIPSD_VIPS_COMPRESSION_ZIP, nullptr);
+                                             "compression", MINIPSD_VIPS_COMPRESSION_RLE, nullptr);
     if (rc != 0) failPsd();
     Bytes bytes(static_cast<const std::uint8_t*>(buf), static_cast<const std::uint8_t*>(buf) + len);
     g_free(buf);

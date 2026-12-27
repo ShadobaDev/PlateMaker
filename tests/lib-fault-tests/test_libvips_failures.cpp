@@ -412,7 +412,7 @@ TEST_F(LibvipsFailureTest, ATemplateThatCannotBeDrawnOrEncodedThrowsAndLeaksNoth
     psd.emptyLayer = true;
     const std::vector<std::uint8_t> pixel(4, 255);
     Core::TemplateOptions           layered = psd;
-    layered.layers = {{"Guide", 0, 0, 1, 1, pixel.data(), 1.0}};
+    layered.layers = {{"Guide", 0, 0, 1, 1, pixel.data(), 1.0, pixel.data()}};
 
     for (const auto& [f, options] :
          {std::pair{Failure{"vips_image_new_memory", 1, "vips_image_new_memory() returned null"}, Core::TemplateOptions{}},
@@ -420,6 +420,7 @@ TEST_F(LibvipsFailureTest, ATemplateThatCannotBeDrawnOrEncodedThrowsAndLeaksNoth
           std::pair{Failure{"vips_pngsave_buffer", 1, "cannot encode the PNG"}, Core::TemplateOptions{}},
           std::pair{Failure{"vips_copy", 1, "cannot encode the PSD"}, psd},
           std::pair{Failure{"vips_image_new_from_memory", 1, "cannot encode the PSD"}, layered},
+          std::pair{Failure{"vips_image_new_from_memory", 2, "cannot encode the PSD"}, layered},   // its mask
           std::pair{Failure{"vips_target_new_to_memory", 1, "cannot encode the PSD"}, psd}}) {
         SCOPED_TRACE(f.function);
         const int before = Fault::liveObjects();

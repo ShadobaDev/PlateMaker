@@ -5,7 +5,11 @@
 ### Added
 
 - **`TemplateOptions::layers`: a PSD template can hold further layers**, pictures given by the caller, each with its
-  name, place and opacity. They lie above the template and below the empty layer.
+  name, place, opacity and layer mask. They lie above the template and below the empty layer.
+
+### Changed
+
+- **PSD templates are compressed with RLE instead of ZIP**, for drawing programs that do not read ZIP layers.
 
 ## [0.7.2] — 24.12.2026
 
