@@ -28,10 +28,13 @@
 #include <fstream>
 #include <functional>
 #include <iomanip>
+#include <latch>
 #include <regex>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <utility>
+#include <vector>
 
 namespace Platemaker::Infrastructure {
 namespace {
@@ -236,6 +239,44 @@ TEST(ThumbnailCacheTest, ThumbnailFilenameIsASaltedDigest)
 
 // --- failures: every one is a throw, and none leaves a partial thumbnail behind --------------------
 
+/// Two projects with the same page each ask for its thumbnail, at the same moment: each gets it.
+TEST(ThumbnailCacheTest, SameSourceAskedForByManyThreadsAtOnceIsServedToEach)
+{
+    constexpr int kThreads = 8;
+    constexpr int kSources = 20;
+    constexpr int kWidth   = 400;
+    constexpr int kHeight  = 320;
+    constexpr int kThumbW  = 200;
+
+    TempDir dir("many-threads");
+    const std::string cacheDir = dir.file("cache");
+    for (int s = 0; s < kSources; ++s) {
+        const std::string src = writePng(dir.file("page" + std::to_string(s) + ".png"), kWidth, kHeight);
+
+        std::vector<std::string> failures(kThreads);
+        std::vector<std::string> thumbs(kThreads);
+        std::latch               start(kThreads);
+        std::vector<std::thread> threads;
+        for (int i = 0; i < kThreads; ++i)
+            threads.emplace_back([&, i] {
+                start.arrive_and_wait();
+                try {
+                    thumbs[i] = ThumbnailCache(cacheDir).getOrGenerate(src);
+                } catch (const std::exception& e) {
+                    failures[i] = e.what();
+                }
+            });
+        for (std::thread& t : threads)
+            t.join();
+
+        for (int i = 0; i < kThreads; ++i)
+            EXPECT_EQ(failures[i], "") << "thread " << i << ", source " << s;
+        EXPECT_EQ(imageSize(ThumbnailCache(cacheDir).thumbnailPath(src)).first, kThumbW);
+    }
+    for (const auto& left : fs::directory_iterator(cacheDir))
+        EXPECT_EQ(left.path().extension(), ".png") << "left behind: " << left.path();
+}
+
 TEST(ThumbnailCacheTest, CacheDirectoryThatCannotBeCreatedIsRejected)
 {
     TempDir tmp("baddir");
@@ -274,12 +315,12 @@ TEST(ThumbnailCacheTest, InRamImageThatCannotBeShrunkThrows)
 
 TEST(ThumbnailCacheTest, TemporaryFileThatCannotBeWrittenThrows)
 {
-    // The thumbnail is written to "<thumb>.pmtmp" first; a non-empty directory in that place makes the
-    // PNG save fail, which must surface as a throw with no thumbnail published.
+    // The thumbnail is written to a temporary sibling first; with the cache directory gone the PNG save
+    // fails, which must surface as a throw with no thumbnail published.
     TempDir tmp("tmpblocked");
     ThumbnailCache cache(tmp.file("cache"));
     const std::string src = tmp.file("output_001.png");
-    fs::create_directories(fs::path(cache.thumbnailPath(src) + ".pmtmp") / "occupied");
+    fs::remove_all(tmp.file("cache"));
 
     EXPECT_THROW(cache.generateFromImage(src, blackBuffer(40, 20)), std::runtime_error);
     EXPECT_FALSE(cache.isCached(src));
@@ -297,7 +338,8 @@ TEST(ThumbnailCacheTest, ThumbnailThatCannotBePublishedThrows)
     fs::create_directories(fs::path(thumb) / "occupied");
 
     EXPECT_THROW((void)cache.getOrGenerate(src), std::runtime_error);
-    EXPECT_FALSE(fs::exists(thumb + ".pmtmp"));
+    for (const auto& left : fs::directory_iterator(tmp.file("cache")))
+        EXPECT_EQ(left.path(), fs::path(thumb)) << "left behind: " << left.path();
 }
 
 } // namespace
