@@ -66,6 +66,8 @@ public:
      * If a thumbnail already exists on disk it is returned immediately.  Otherwise
      * the thumbnail is generated synchronously (blocking) before returning.
      *
+     * Safe to call from several threads at once, for the same source too: each gets a whole thumbnail.
+     *
      * \param sourceFilePath Absolute path to the source image file.
      * \return Absolute path to the cached thumbnail PNG file.
      *

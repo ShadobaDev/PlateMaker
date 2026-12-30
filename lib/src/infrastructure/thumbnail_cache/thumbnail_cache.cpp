@@ -39,6 +39,7 @@
 
 #include <filesystem>
 #include <iomanip>
+#include <random>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -160,10 +161,17 @@ std::string ThumbnailCache::getOrGenerate(const std::string& sourceFilePath)
     // Existence alone is not enough: the digest is path-only, so an in-place overwrite (a re-render
     // rewriting the same output slice) reuses the digest. Also require the cached thumbnail to be at
     // least as new as the source, or a stale preview (e.g. the old black-band slice) would persist.
-    if (isCached(sourceFilePath) && thumbnailIsFresh(sourceFilePath, thumb)) {
-        return thumb;
+    const auto usable = [&] { return isCached(sourceFilePath) && thumbnailIsFresh(sourceFilePath, thumb); };
+    if (!usable()) {
+        try {
+            generateByDecoding(sourceFilePath);
+        } catch (const std::runtime_error&) {
+            // Another thread may have made the same thumbnail meanwhile: on Windows a rename over a file
+            // that is being replaced or read at that moment is refused, and the one there is as good.
+            if (!usable()) throw;
+        }
     }
-    return generateByDecoding(sourceFilePath);
+    return thumb;
 }
 
 // ---------------------------------------------------------------------------
@@ -176,6 +184,14 @@ std::string ThumbnailCache::getOrGenerate(const std::string& sourceFilePath)
 
 namespace {
 
+// A temporary sibling of destPath that no other writer of the same thumbnail uses, in this process or another.
+[[nodiscard]] std::string ownTempPath(const std::string& destPath)
+{
+    std::ostringstream oss;
+    oss << destPath << '.' << std::hex << std::random_device{}() << ".pmtmp";
+    return oss.str();
+}
+
 // Consume an already-shrunk thumbnail image (takes ownership) and write it to destPath **atomically**:
 // pngsave to a temp sibling, then rename over destPath. Atomicity keeps a concurrent reader from ever
 // seeing a partially-written thumbnail — the same guarantee ImageIO::encode gives outputs.
@@ -184,7 +200,7 @@ void writeThumbnail(const std::string& destPath, VipsImage* shrunk)
     namespace fs = std::filesystem;
     Core::PixelBuffer buf{shrunk}; // takes ownership; frees on scope exit
 
-    const std::string tmpPath = destPath + ".pmtmp";
+    const std::string tmpPath = ownTempPath(destPath);
     if (vips_pngsave(buf.vipsImage(), tmpPath.c_str(), nullptr) != 0) {
         const std::string err = vips_error_buffer();
         std::error_code rmEc; fs::remove(utf8ToPath(tmpPath), rmEc);

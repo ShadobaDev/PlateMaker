@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.4] - Unreleased
+
+### Fixed
+
+- **`ThumbnailCache::getOrGenerate()` can be called for the same source from several threads at once.** On Windows some
+  of the calls threw, as they shared one temporary file.
+
 ## [0.7.3] — 30.12.2026
 
 ### Added
