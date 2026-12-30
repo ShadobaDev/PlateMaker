@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.7.3] — 30.12.2026
+
+### Added
+
+- **`TemplateOptions::layers`: a PSD template can hold further layers**, pictures given by the caller, each with its
+  name, place, opacity and layer mask. They lie above the template and below the empty layer.
+
+### Fixed
+
+- **PSD templates open in Procreate with their layers.** Since 0.6.0 they were compressed with ZIP, which Procreate
+  does not read, so it showed one flat layer. They are compressed with RLE, and the files are larger. A
+  template made earlier has to be generated again.
+
 ## [0.7.2] — 24.12.2026
 
 ### Changed

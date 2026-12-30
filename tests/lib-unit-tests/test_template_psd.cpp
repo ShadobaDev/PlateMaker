@@ -2,8 +2,7 @@
  * \file tests/lib-unit-tests/test_template_psd.cpp
  * \brief Tests for the PSD templates TemplateGenerator writes (through minipsd): read back with a small
  *        reader that follows the format description, so a field written wrong fails here rather than in a
- *        drawing app. The reader does not inflate: the ZIP layer's pixels are read through the plugin's
- *        psdload. minipsd's own tests, and its independent psd-tools round trip, live in its repository.
+ *        drawing app. minipsd's own tests, and its independent psd-tools round trip, live in its repository.
  *
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
@@ -41,7 +40,9 @@ struct Layer {
     std::uint8_t opacity = 0, flags = 0;
     std::vector<int>  channelIds;
     std::vector<int>  compression;   // per channel
-    Bytes rgba;                      // decoded, interleaved; empty for an empty layer or a ZIP one
+    Bytes rgba;                      // decoded, interleaved; empty for an empty layer
+    Bytes mask;                      // decoded; empty without one
+    int   maskOutside = -1;          // its colour past its rectangle
 };
 
 struct Psd {
@@ -89,15 +90,15 @@ Bytes unpack(Reader &r, std::size_t packed, std::size_t expected)
 
 // One channel's rows (raw or RLE, counts read by the caller), scattered into interleaved RGBA.
 void readPlane(Reader &r, int compression, const std::vector<std::uint16_t> &counts,
-               std::uint32_t w, std::uint32_t h, Bytes &rgba, int offset)
+               std::uint32_t w, std::uint32_t h, Bytes &rgba, int offset, int bands = 4)
 {
     if (compression != 0 && compression != 1)
-        throw std::runtime_error("a ZIP plane: this reader does not inflate");
+        throw std::runtime_error("neither raw nor RLE");
     for (std::uint32_t y = 0; y < h; ++y) {
         Bytes row;
         if (compression == 0) { row.assign(r.at(), r.at() + w); r.skip(w); }
         else                  row = unpack(r, counts[y], w);
-        for (std::uint32_t x = 0; x < w; ++x) rgba[(y * w + x) * 4 + offset] = row[x];
+        for (std::uint32_t x = 0; x < w; ++x) rgba[(y * w + x) * bands + offset] = row[x];
     }
 }
 
@@ -146,7 +147,15 @@ Psd read(const Bytes &b)
         l.opacity = r.u8(); r.skip(1); l.flags = r.u8(); r.skip(1);
         const std::size_t extraLen = r.u32();
         const std::size_t extraEnd = r.pos() + extraLen;   // two statements: operand order is unspecified
-        r.skip(r.u32());                                     // mask
+        const std::uint32_t maskLen = r.u32();
+        const std::size_t   maskAt  = r.pos();
+        if (maskLen > 0) {
+            const std::vector<std::int32_t> its{l.top, l.left, l.bottom, l.right};
+            for (const std::int32_t side : its)
+                if (static_cast<std::int32_t>(r.u32()) != side) throw std::runtime_error("the mask is not where its layer is");
+            l.maskOutside = r.u8();
+        }
+        r.seek(maskAt + maskLen);
         r.skip(r.u32());                                     // blending ranges
         const std::uint8_t n = r.u8();
         l.pascalName = r.tag(n);
@@ -173,14 +182,14 @@ Psd read(const Bytes &b)
             const std::size_t start = r.pos();
             const int comp = r.u16();
             l.compression.push_back(comp);
-            if (comp == 2 || comp == 3) {   // ZIP: its length checked, its pixels read through psdload
-                r.skip(lengths[i][c] - 2);
-                l.rgba.clear();
-                continue;
-            }
             std::vector<std::uint16_t> counts;
             if (comp == 1) for (std::uint32_t y = 0; y < h; ++y) counts.push_back(r.u16());
-            if (w && h) readPlane(r, comp, counts, w, h, l.rgba, rgbaOffset(l.channelIds[c]));
+            if (l.channelIds[c] == -2) {   // its mask's
+                l.mask.assign(std::size_t(w) * h, 0);
+                readPlane(r, comp, counts, w, h, l.mask, 0, 1);
+            } else if (w && h) {
+                readPlane(r, comp, counts, w, h, l.rgba, rgbaOffset(l.channelIds[c]));
+            }
             if (r.pos() - start != lengths[i][c]) throw std::runtime_error("channel length does not match its record");
         }
     }
@@ -279,13 +288,9 @@ TEST_F(TemplatePsdTest, PsdLayerHoldsThePngPixels)
     EXPECT_DOUBLE_EQ(p.dpiX, 300.0);
     ASSERT_EQ(p.layers.size(), 1u) << "no empty layer unless asked";
     EXPECT_EQ(p.layers[0].pascalName, "Template");
-    EXPECT_EQ(p.layers[0].compression, std::vector<int>(4, 2)) << "the layer's four channels ZIP, unpredicted";
+    EXPECT_EQ(p.layers[0].compression, std::vector<int>(4, 1)) << "the layer's four channels RLE, as every program reads them";
 
-    // The reader above does not inflate, so the layer's pixels come back through the plugin's psdload,
-    // named so that no other PSD loader libvips may have answers.
-    VipsImage *layer = nullptr;
-    vips_call("psdload", path("t.psd").c_str(), &layer, "layer", 0, nullptr);
-    EXPECT_EQ(takePixels(layer), pngPixels) << "the same template, in either format";
+    EXPECT_EQ(p.layers[0].rgba, pngPixels) << "the same template, in either format";
 }
 
 TEST_F(TemplatePsdTest, EmptyLayerAndDpiAreApplied)
@@ -300,6 +305,78 @@ TEST_F(TemplatePsdTest, EmptyLayerAndDpiAreApplied)
     EXPECT_EQ(p.layers[1].unicodeName, u"Layer");
     EXPECT_TRUE(p.layers[1].rgba.empty());
     EXPECT_DOUBLE_EQ(p.dpiX, 72.0);
+}
+
+TEST_F(TemplatePsdTest, TheCallersLayersLieBetweenTheTemplateAndTheEmptyLayer)
+{
+    constexpr int kCanvas = 40, kSide = 8, kHalf = 128;   // px, px, half of a byte's opacity
+    const Bytes red = [] {
+        Bytes px;
+        for (int i = 0; i < kSide * kSide; ++i) px.insert(px.end(), {255, 0, 0, 255});
+        return px;
+    }();
+    const Bytes leftSeen = [] {   // a mask that hides the two columns on the right
+        Bytes px;
+        for (int i = 0; i < kSide * kSide; ++i) px.push_back(i % kSide < kSide - 2 ? 255 : 0);
+        return px;
+    }();
+    TemplateOptions o;
+    o.format     = TemplateFormat::Psd;
+    o.emptyLayer = true;
+    o.layers     = {{"Guide \xC4\x85", 20, 12, kSide, kSide, red.data(), 1.0, leftSeen.data()},
+                    {"Past the edge", -4, kCanvas - 4, kSide, kSide, red.data(), 0.5}};
+    TemplateGenerator{}.generate(templateProfile(kCanvas, kCanvas), {}, path("t.psd"), o);
+
+    const Psd p = read(readFile(m_dir / "t.psd"));
+    EXPECT_EQ(p.width, 40u);
+    EXPECT_EQ(p.height, 40u);
+    EXPECT_DOUBLE_EQ(p.dpiX, 300.0);
+    ASSERT_EQ(p.layers.size(), 4u);
+    EXPECT_EQ(p.layers[1].compression, std::vector<int>(5, 1)) << "its mask is RLE as its channels are";
+    EXPECT_EQ(p.layers[0].unicodeName, u"Template");
+    EXPECT_EQ(p.layers[1].unicodeName, u"Guide \u0105");
+    EXPECT_EQ(p.layers[2].unicodeName, u"Past the edge");
+    EXPECT_EQ(p.layers[3].unicodeName, u"Layer");
+
+    const auto rectangle = [](const Layer &l) { return std::vector<int>{l.left, l.top, l.right, l.bottom}; };
+    EXPECT_EQ(rectangle(p.layers[1]), (std::vector<int>{20, 12, 28, 20}));
+    EXPECT_EQ(rectangle(p.layers[2]), (std::vector<int>{-4, 36, 4, 44})) << "kept whole, the canvas is not grown";
+    EXPECT_EQ(p.layers[1].opacity, 255);
+    EXPECT_EQ(p.layers[2].opacity, kHalf);
+
+    EXPECT_EQ(p.layers[1].rgba, red) << "the caller's pixels as given, the hidden ones too";
+    EXPECT_EQ(p.layers[1].mask, leftSeen);
+    EXPECT_EQ(p.layers[1].maskOutside, 0) << "what is painted past the layer is hidden too";
+    EXPECT_TRUE(p.layers[2].mask.empty()) << "none was given";
+
+    // What an app that ignores layers shows: the layers over the template.
+    const auto shown = [&](int x, int y) {
+        const auto at = p.composite.begin() + (y * kCanvas + x) * 4;
+        return Bytes(at, at + 3);
+    };
+    EXPECT_EQ(shown(24, 16), (Bytes{255, 0, 0}));
+    EXPECT_EQ(shown(27, 16), shown(24, 24)) << "what the mask hides is not in it";
+    EXPECT_NE(shown(1, 38), shown(38, 38)) << "the half seen layer tints the margin it lies on";
+    EXPECT_NE(shown(1, 38), (Bytes{255, 0, 0}));
+}
+
+TEST_F(TemplatePsdTest, ALayerThatCannotBeWrittenIsRejected)
+{
+    const Bytes pixel(4, 255);
+    const Platemaker::Core::TemplateLayer good{"G", 0, 0, 1, 1, pixel.data(), 1.0};
+    const auto refused = [&](TemplateFormat format, const Platemaker::Core::TemplateLayer &layer) {
+        TemplateOptions o;
+        o.format = format;
+        o.layers = {layer};
+        EXPECT_THROW(TemplateGenerator{}.generate(templateProfile(40, 40), {}, path("t"), o), std::invalid_argument);
+        EXPECT_FALSE(std::filesystem::exists(m_dir / "t"));
+    };
+    refused(TemplateFormat::Png, good);   // a PNG has no layers
+    auto bad = good; bad.rgba = nullptr;   refused(TemplateFormat::Psd, bad);
+    bad = good;      bad.width = 0;        refused(TemplateFormat::Psd, bad);
+    bad = good;      bad.height = -1;      refused(TemplateFormat::Psd, bad);
+    bad = good;      bad.opacity = 1.5;    refused(TemplateFormat::Psd, bad);
+    bad = good;      bad.opacity = -0.5;   refused(TemplateFormat::Psd, bad);
 }
 
 TEST(TemplateOptionsTest, OptionsForReadsTheProfile)
